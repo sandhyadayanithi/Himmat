@@ -99,9 +99,14 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> list[str]:
+        origins: list[str] = []
+        if isinstance(self.CORS_ORIGINS, list):
+            origins.extend(self.CORS_ORIGINS)
         if isinstance(self.cors_origins, list):
-            return self.cors_origins
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+            origins.extend(self.cors_origins)
+        elif isinstance(self.cors_origins, str):
+            origins.extend(o.strip() for o in self.cors_origins.split(",") if o.strip())
+        return list(dict.fromkeys(origins))
 
     @property
     def resolved_firebase_credentials_path(self) -> Path:

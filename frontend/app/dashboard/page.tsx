@@ -67,13 +67,7 @@ function mapApiContact(c: ApiContact, index: number): EmergencyContact {
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<UserProfile>(MOCK_USER);
-  const [contacts, setContacts] = useState<EmergencyContact[]>(
-    MOCK_EMERGENCY_CONTACTS.map((c) => ({
-      ...c,
-      notificationStatus: 'DELIVERED',
-      fcmToken: `mock_fcm_token_${c.id}`,
-    }))
-  );
+  const [contacts, setContacts] = useState<EmergencyContact[]>([]);
   const [stats, setStats] = useState<DashboardStat[]>(MOCK_STATS);
   const [safetyStatus, setSafetyStatus] = useState<SafetyModeStatus>('inactive');
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
