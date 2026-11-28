@@ -2,13 +2,13 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
 import { Pencil, Plus, Star, Trash2, Users } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { MOCK_EMERGENCY_CONTACTS, MOCK_USER } from '@/lib/mock-data';
+import { MOCK_USER } from '@/lib/mock-data';
 import { clearMockSession, createUserFromAuth, getMockSession } from '@/lib/auth-storage';
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient, type ApiContact } from '@/lib/api-client';
@@ -40,31 +40,62 @@ function toContactItem(c: ApiContact, idx: number): ContactItem {
 export default function ContactsPage() {
   const router = useRouter();
   const [user, setUser] = useState<UserProfile>(MOCK_USER);
-  const [contacts, setContacts] = useState<ContactItem[]>(
-    MOCK_EMERGENCY_CONTACTS.map((c, idx) => ({ ...c, isPrimary: idx === 0 }))
-  );
+  const [contacts, setContacts] = useState<ContactItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [relationship, setRelationship] = useState('');
   const [phone, setPhone] = useState('');
   const [isPrimary, setIsPrimary] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{
+    text: string;
+    tone: 'success' | 'error';
+  } | null>(null);
+
+  const loadContactsFromDb = async () => {
+    const list = await apiClient.listContacts();
+    setContacts(list.map(toContactItem));
+  };
 
   useEffect(() => {
     setUser(getMockSession());
     const auth = getFirebaseAuth();
-    if (!auth) return;
+    if (!auth) {
+      setIsLoading(false);
+      return;
+    }
 
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+    const unsub = onAuthStateChanged(auth, async (fbUser: FirebaseUser | null) => {
       try {
-        if (!fbUser) return;
-        setUser(createUserFromAuth(fbUser.email || MOCK_USER.email, fbUser.displayName || undefined));
-        const list = await apiClient.listContacts();
-        if (list.length > 0) {
-          setContacts(list.map(toContactItem));
+        if (!fbUser) {
+          setContacts([]);
+          setIsLoading(false);
+          return;
         }
-      } catch {
-        // Keep local contacts if backend is unavailable
+        const displayName = fbUser.displayName || fbUser.email?.split('@')[0] || MOCK_USER.name;
+        setUser(createUserFromAuth(fbUser.email || MOCK_USER.email, displayName));
+
+        try {
+          await loadContactsFromDb();
+        } catch {
+          // Ensure user record exists in PostgreSQL, then retry loading contacts
+          await apiClient.registerUser({
+            full_name: displayName,
+            email: fbUser.email || undefined,
+          });
+          await loadContactsFromDb();
+        }
+      } catch (err) {
+        setStatusMessage({
+          text:
+            err instanceof Error
+              ? err.message
+              : 'Unable to load emergency contacts from database.',
+          tone: 'error',
+        });
+      } finally {
+        setIsLoading(false);
       }
     });
     return () => unsub();
@@ -81,70 +112,47 @@ export default function ContactsPage() {
   const handleSaveContact = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!name.trim() || !relationship.trim() || !phone.trim()) {
-      setStatusMessage('Please fill in name, relationship, and phone number.');
-      return;
-    }
-
-    if (editingId) {
-      try {
-        if (!editingId.startsWith('contact-')) {
-          const updated = await apiClient.updateContact(editingId, {
-            name: name.trim(),
-            relationship_type: relationship.trim(),
-            phone: phone.trim(),
-            is_primary: isPrimary,
-          });
-          setContacts((prev) =>
-            prev.map((c, i) => (c.id === editingId ? toContactItem(updated, i) : c))
-          );
-        } else {
-          setContacts((prev) =>
-            prev.map((c) =>
-              c.id === editingId
-                ? {
-                    ...c,
-                    name: name.trim(),
-                    relationship: relationship.trim(),
-                    phone: phone.trim(),
-                    isPrimary,
-                  }
-                : isPrimary
-                  ? { ...c, isPrimary: false }
-                  : c
-            )
-          );
-        }
-        setStatusMessage('Contact updated.');
-        resetForm();
-      } catch (err) {
-        setStatusMessage(err instanceof Error ? err.message : 'Unable to update contact.');
-      }
-      return;
-    }
-
-    try {
-      const created = await apiClient.createContact({
-        name: name.trim(),
-        relationship_type: relationship.trim(),
-        phone: phone.trim(),
-        is_primary: isPrimary,
+      setStatusMessage({
+        text: 'Please fill in name, relationship, and phone number.',
+        tone: 'error',
       });
-      setContacts((prev) => [...prev, toContactItem(created, prev.length)]);
-      setStatusMessage('Emergency contact added.');
-      resetForm();
-    } catch {
-      const localItem: ContactItem = {
-        id: `contact-${Date.now()}`,
-        name: name.trim(),
-        relationship: relationship.trim(),
-        phone: phone.trim(),
-        initials: name.trim().slice(0, 2).toUpperCase(),
-        avatarTone: isPrimary ? 'primary' : 'secondary',
-        isPrimary,
-      };
-      setContacts((prev) => [...prev, localItem]);
-      setStatusMessage('Emergency contact added locally.');
-      resetForm();
+      return;
+    }
+
+    setIsSaving(true);
+    setStatusMessage(null);
+    try {
+      if (editingId) {
+        await apiClient.updateContact(editingId, {
+          name: name.trim(),
+          relationship_type: relationship.trim(),
+          phone: phone.trim(),
+          is_primary: isPrimary,
+        });
+        await loadContactsFromDb();
+        setStatusMessage({ text: 'Emergency contact updated in database.', tone: 'success' });
+        resetForm();
+      } else {
+        await apiClient.createContact({
+          name: name.trim(),
+          relationship_type: relationship.trim(),
+          phone: phone.trim(),
+          is_primary: isPrimary,
+        });
+        await loadContactsFromDb();
+        setStatusMessage({ text: 'Emergency contact saved to database.', tone: 'success' });
+        resetForm();
+      }
+    } catch (err) {
+      setStatusMessage({
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Failed to save contact. Make sure you are signed in and the backend is running.',
+        tone: 'error',
+      });
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -159,14 +167,15 @@ export default function ContactsPage() {
 
   const handleDelete = async (contactId: string) => {
     try {
-      if (!contactId.startsWith('contact-')) {
-        await apiClient.deleteContact(contactId);
-      }
-      setContacts((prev) => prev.filter((c) => c.id !== contactId));
+      await apiClient.deleteContact(contactId);
+      await loadContactsFromDb();
       if (editingId === contactId) resetForm();
-      setStatusMessage('Emergency contact removed.');
+      setStatusMessage({ text: 'Emergency contact removed from database.', tone: 'success' });
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : 'Unable to delete contact.');
+      setStatusMessage({
+        text: err instanceof Error ? err.message : 'Unable to delete contact.',
+        tone: 'error',
+      });
     }
   };
 
@@ -188,16 +197,20 @@ export default function ContactsPage() {
             Emergency Contacts
           </h1>
           <p className="font-body text-body-lg text-light-on-surface-variant">
-            Manage the trusted people HERShield can notify during an active safety session.
+            Add and manage the trusted people HERShield can notify during an active safety session.
           </p>
         </section>
 
         {statusMessage && (
           <div
             role="status"
-            className="rounded-md bg-light-primary-container border border-light-outline-variant px-gutter-md py-3 font-body text-body-md text-light-on-primary-container"
+            className={`rounded-md border px-gutter-md py-3 font-body text-body-md ${
+              statusMessage.tone === 'error'
+                ? 'bg-danger-tint border-danger text-on-danger'
+                : 'bg-success-tint border-light-secondary text-on-success-tint'
+            }`}
           >
-            {statusMessage}
+            {statusMessage.text}
           </div>
         )}
 
@@ -263,8 +276,12 @@ export default function ContactsPage() {
               </label>
 
               <div className="flex items-center gap-gutter-sm">
-                <Button type="submit" variant="primary" fullWidth>
-                  {editingId ? 'Save Changes' : 'Add Contact'}
+                <Button type="submit" variant="primary" fullWidth disabled={isSaving}>
+                  {isSaving
+                    ? 'Saving...'
+                    : editingId
+                      ? 'Save Changes'
+                      : 'Add Contact'}
                 </Button>
                 {editingId && (
                   <Button type="button" variant="secondary" onClick={resetForm}>
@@ -287,9 +304,13 @@ export default function ContactsPage() {
               </div>
             </header>
 
-            {contacts.length === 0 ? (
+            {isLoading ? (
               <p className="font-body text-body-md text-light-on-surface-variant py-gutter-lg text-center">
-                No emergency contacts added yet. Add a trusted contact using the form.
+                Loading your emergency contacts...
+              </p>
+            ) : contacts.length === 0 ? (
+              <p className="font-body text-body-md text-light-on-surface-variant py-gutter-lg text-center">
+                No emergency contacts added yet. Add your first trusted contact using the form.
               </p>
             ) : (
               <div className="divide-y divide-light-outline-variant">

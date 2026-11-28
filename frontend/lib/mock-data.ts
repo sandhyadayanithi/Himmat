@@ -21,52 +21,27 @@ export const MOCK_STATS: DashboardStat[] = [
   {
     id: 'sessions',
     label: 'Safety Sessions',
-    value: '12 total sessions',
+    value: '0 total sessions',
     icon: 'shield',
     tone: 'primary',
   },
   {
     id: 'contacts',
     label: 'Emergency Contacts',
-    value: '3 trusted contacts',
+    value: '0 trusted contacts',
     icon: 'users',
     tone: 'secondary',
   },
   {
     id: 'last-check',
     label: 'Last Safety Check',
-    value: 'Yesterday, 8:30 PM',
+    value: 'No checks yet',
     icon: 'check',
     tone: 'success',
   },
 ];
 
-export const MOCK_EMERGENCY_CONTACTS: EmergencyContact[] = [
-  {
-    id: 'contact-mom',
-    name: 'Mom',
-    relationship: 'Mother',
-    phone: '+1 (555) 234-8910',
-    initials: 'M',
-    avatarTone: 'primary',
-  },
-  {
-    id: 'contact-friend',
-    name: 'Chloe Vance',
-    relationship: 'Best Friend',
-    phone: '+1 (555) 391-4428',
-    initials: 'CV',
-    avatarTone: 'secondary',
-  },
-  {
-    id: 'contact-emergency',
-    name: 'Campus Security',
-    relationship: 'Emergency Contact',
-    phone: '+1 (555) 900-2411',
-    initials: 'CS',
-    avatarTone: 'neutral',
-  },
-];
+export const MOCK_EMERGENCY_CONTACTS: EmergencyContact[] = [];
 
 export const MOCK_SAFETY_TIPS: SafetyTip[] = [
   {
