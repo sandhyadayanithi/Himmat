@@ -50,25 +50,19 @@ export function EmergencyAlertStatusCard({
               <h3 className="font-serif font-bold text-title-lg text-[#1E1E1E]">
                 Emergency SOS
               </h3>
-              <p className="font-body text-label-sm text-light-on-surface-variant">
-                Ready to notify your trusted contacts immediately
-              </p>
             </div>
           </div>
 
           <span className="px-3 py-1 rounded-full bg-pastel-mint border-2 border-[#1E1E1E] text-[#1E1E1E] text-label-sm font-semibold self-start sm:self-auto">
-            Standby · All Clear
+            Standby
           </span>
         </div>
 
         <div className="p-4 rounded-xl bg-light-surface-container-low border-2 border-[#1E1E1E] flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
-          <div className="flex flex-col gap-1.5 max-w-prose">
+          <div className="flex flex-col gap-1 max-w-prose">
             <span className="font-title text-label-lg font-bold text-[#1E1E1E]">
-              Need immediate help?
+              Instant Alert Dispatch
             </span>
-            <p className="font-body text-body-md text-light-on-surface-variant">
-              One tap sends an urgent alert and your live location to all your trusted contacts.
-            </p>
             {hasValidLocation ? (
               <span className="inline-flex items-center gap-1.5 font-body text-label-sm font-medium text-on-success-tint">
                 <MapPin className="w-3.5 h-3.5 shrink-0" />
@@ -79,9 +73,7 @@ export function EmergencyAlertStatusCard({
             ) : (
               <span className="inline-flex items-center gap-1.5 font-body text-label-sm text-light-on-primary-container">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-pineapple-yellow" />
-                <span>
-                  Location unavailable — SOS will still alert your contacts
-                </span>
+                <span>No GPS — SOS still notifies contacts</span>
               </span>
             )}
           </div>

@@ -49,9 +49,6 @@ export function VoiceModuleContainer({
             <h3 className="font-serif text-title-lg font-bold text-[#1E1E1E]">
               Voice Protection
             </h3>
-            <span className="text-label-sm text-light-on-surface-variant font-body">
-              Listens gently while Safety Mode is active
-            </span>
           </div>
         </div>
 

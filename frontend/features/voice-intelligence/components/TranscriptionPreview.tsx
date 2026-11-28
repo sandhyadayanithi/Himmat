@@ -26,9 +26,9 @@ export function TranscriptionPreview({
 
   if (!response || !response.transcript) {
     return (
-      <div className="rounded-xl border-2 border-dashed border-light-outline-variant bg-light-surface-container-low p-4 text-center">
-        <p className="text-body-md text-light-on-surface-variant font-body">
-          No speech heard yet. Start Safety Mode and speak normally.
+      <div className="rounded-xl border-2 border-dashed border-light-outline-variant bg-light-surface-container-low p-3 text-center">
+        <p className="text-label-md text-light-on-surface-variant font-body">
+          Listening when Safety Mode is on.
         </p>
       </div>
     );

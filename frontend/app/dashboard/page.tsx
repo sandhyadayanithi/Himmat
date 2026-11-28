@@ -925,7 +925,7 @@ export default function DashboardPage() {
       )}
 
       {/* Main Dashboard Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-lg sm:py-gutter-xl flex flex-col gap-gutter-xl">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-md sm:py-gutter-lg flex flex-col gap-gutter-lg pb-24">
         {/* 1. Header & Welcome section */}
         <WelcomeSection />
 
@@ -941,20 +941,18 @@ export default function DashboardPage() {
               : undefined
           }
           voiceMonitoring={{
-            label: 'Voice Protection',
-            detail: isSafetyActive
-              ? 'Active · Listening gently for distress'
-              : 'Standby · Ready when you need it',
+            label: 'Voice',
+            detail: isSafetyActive ? 'Listening' : 'Standby',
             isMock: false,
             active: isSafetyActive,
           }}
           locationMonitoring={{
-            label: 'Live Location',
+            label: 'Location',
             detail: isLiveTracking && hasValidLocation
-              ? 'Active · Live location ready'
+              ? 'Live GPS'
               : hasValidLocation
-              ? 'Last known position saved'
-              : 'Standby · Waiting for GPS fix',
+              ? 'Saved'
+              : 'Waiting',
             isMock: false,
             active: isLiveTracking && hasValidLocation,
           }}
@@ -1045,16 +1043,31 @@ export default function DashboardPage() {
         onTimeout={handleSafetyCheckTimeout}
       />
 
-      {/* Sticky Quick SOS Floating Button for Instant Distress Access */}
-      <button
-        type="button"
-        onClick={() => handleTriggerEmergency('MANUAL_SOS', 'Floating urgent SOS button clicked')}
-        aria-label="Trigger Urgent SOS"
-        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 px-5 py-3.5 rounded-full bg-sos-coral text-white border-2 border-[#1E1E1E] shadow-editorial-lg hover:bg-[#d63b40] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none font-body text-label-lg font-bold cursor-pointer transition-all"
-      >
-        <span className="w-2.5 h-2.5 rounded-full bg-white animate-ping" aria-hidden="true" />
-        <span>SOS</span>
-      </button>
+      {/* Sticky Quick Action Dock for Instant Reach */}
+      <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={handleToggleSafetyMode}
+          disabled={!isSafetyActive && !canActivateSafetyMode}
+          className={`inline-flex items-center gap-2 px-4 py-3 rounded-full border-2 border-[#1E1E1E] shadow-editorial-lg font-body text-label-md font-bold cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:opacity-50 disabled:cursor-not-allowed ${
+            isSafetyActive
+              ? 'bg-pastel-mint text-[#1E1E1E]'
+              : 'bg-pineapple-yellow text-[#1E1E1E]'
+          }`}
+        >
+          <span>{isSafetyActive ? 'Stop Safety' : 'Safety Mode'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleTriggerEmergency('MANUAL_SOS', 'Floating urgent SOS button clicked')}
+          aria-label="Trigger Urgent SOS"
+          className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-sos-coral text-white border-2 border-[#1E1E1E] shadow-editorial-lg hover:bg-[#d63b40] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none font-body text-label-lg font-bold cursor-pointer transition-all"
+        >
+          <span className="w-2.5 h-2.5 rounded-full bg-white animate-ping" aria-hidden="true" />
+          <span>SOS</span>
+        </button>
+      </div>
     </div>
   );
 }

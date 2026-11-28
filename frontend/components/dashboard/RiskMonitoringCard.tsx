@@ -43,21 +43,21 @@ export function RiskMonitoringCard({
       badgeText: 'text-[#1E1E1E]',
       progressColor: 'bg-success',
       label: 'All Clear',
-      summary: 'Everything sounds calm right now. HERShield is quietly watching out for you.',
+      summary: 'All clear.',
     },
     MEDIUM: {
       badgeBg: 'bg-pastel-butter',
       badgeText: 'text-[#1E1E1E]',
       progressColor: 'bg-pineapple-yellow',
       label: 'Checking In',
-      summary: 'Unusual sound or tone noticed. We may send a gentle safety check.',
+      summary: 'Unusual sound noticed.',
     },
     HIGH: {
       badgeBg: 'bg-danger-tint',
       badgeText: 'text-on-danger',
       progressColor: 'bg-sos-coral',
       label: 'Distress Detected',
-      summary: 'Potential distress detected. Emergency alert protocol is active.',
+      summary: 'Distress detected — alert active.',
     },
   };
 
@@ -75,9 +75,6 @@ export function RiskMonitoringCard({
             <h3 className="font-serif font-bold text-title-lg text-[#1E1E1E]">
               Live Safety Status
             </h3>
-            <p className="font-body text-label-sm text-light-on-surface-variant">
-              Continuous protection overview
-            </p>
           </div>
         </div>
 
@@ -100,7 +97,7 @@ export function RiskMonitoringCard({
       <div className="p-gutter-md rounded-xl bg-light-surface-container-low border-2 border-[#1E1E1E] flex flex-col gap-3">
         <p className="font-body text-body-md font-medium text-[#1E1E1E]">
           {!isMonitoring
-            ? 'Turn on Safety Mode above to begin live protection.'
+            ? 'Safety Mode is off.'
             : currentTheme.summary}
         </p>
 

@@ -44,9 +44,6 @@ export function TrustedContactsDashboard({
             <h3 className="font-serif font-bold text-title-lg text-[#1E1E1E]">
               Trusted Contacts
             </h3>
-            <p className="font-body text-label-sm text-light-on-surface-variant">
-              Notified immediately via SMS &amp; push if you trigger SOS
-            </p>
           </div>
         </div>
 
