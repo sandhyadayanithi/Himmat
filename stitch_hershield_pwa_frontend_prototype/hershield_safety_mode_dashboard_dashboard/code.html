@@ -1,0 +1,564 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#F4C542">
+  <title>HERShield — Safety Mode Dashboard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'pineapple-yellow': '#F4C542',
+        'natural-green': '#8BAF65',
+        'light-accent-bg': '#FFF9E8',
+        'border-subtle': '#EEEEEE',
+        'text-secondary': '#777777',
+        'success': '#4F9B70',
+        'on-success': '#0E2000',
+        'success-tint': '#EEF7F1',
+        'on-success-tint': '#1D422C',
+        'danger': '#E46D6D',
+        'on-danger': '#2B0B0B',
+        'danger-tint': '#FDF0F0',
+        'light-primary': '#F4C542',
+        'light-on-primary': '#242424',
+        'light-primary-hover': '#E5B532',
+        'light-primary-container': '#FFF9E8',
+        'light-on-primary-container': '#3E2E00',
+        'light-secondary': '#8BAF65',
+        'light-on-secondary': '#0E2000',
+        'light-secondary-container': '#F2F7EC',
+        'light-on-secondary-container': '#1D3700',
+        'light-surface': '#FFFFFF',
+        'light-surface-container-low': '#FAFAFA',
+        'light-surface-container': '#F5F5F5',
+        'light-on-surface': '#242424',
+        'light-on-surface-variant': '#5F5E5E',
+        'light-outline': '#D4D4D4',
+        'light-outline-variant': '#EEEEEE',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Wix Madefor Display"', 'sans-serif'],
+        'headline': ['"Wix Madefor Display"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-lg': ['24px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@600;700&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Red+Hat+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- A. HEADER -->
+    <header class="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant">
+      <div class="max-w-6xl mx-auto px-gutter-md sm:px-gutter-lg h-16 flex items-center justify-between gap-gutter-md">
+        <!-- Brand Logo -->
+        <a href="SafetyModeDashboard.html" class="flex items-center gap-gutter-sm shrink-0">
+          <div class="w-9 h-9 rounded-md bg-light-primary flex items-center justify-center shadow-sm" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M12 2.5L4.5 5.8V11.4C4.5 16.35 7.7 20.95 12 22.5C16.3 20.95 19.5 16.35 19.5 11.4V5.8L12 2.5Z" stroke="#242424" stroke-width="2" stroke-linejoin="round"></path>
+              <path d="M9.5 12.2L11.2 13.9L14.8 10.3" stroke="#242424" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </div>
+          <span data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface">HERShield</span>
+        </a>
+
+        <!-- Desktop Navigation -->
+        <nav class="hidden md:flex items-center gap-gutter-xs" aria-label="Primary navigation">
+          <a href="SafetyModeDashboard.html" aria-current="page" class="px-3.5 py-2 rounded-md bg-light-primary-container text-light-on-primary-container font-body text-label-lg">
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <button type="button" data-coming-soon="Emergency Contacts" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span data-design-text-token="label-md">Emergency Contacts</span>
+            <span data-design-text-token="label-sm" class="px-1.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-body text-label-sm">Soon</span>
+          </button>
+          <button type="button" data-coming-soon="Profile" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span data-design-text-token="label-md">Profile</span>
+            <span data-design-text-token="label-sm" class="px-1.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-body text-label-sm">Soon</span>
+          </button>
+        </nav>
+
+        <!-- User Avatar, Name & Logout -->
+        <div class="flex items-center gap-gutter-sm sm:gap-gutter-md">
+          <div class="flex items-center gap-gutter-sm">
+            <div class="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-body text-label-sm border border-light-outline-variant" aria-hidden="true">
+              ML
+            </div>
+            <span data-design-text-token="label-md" class="hidden sm:inline font-body text-label-md text-light-on-surface">Maya Lin</span>
+          </div>
+
+          <a href="../auth/Authentication.html" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change">
+            <i data-lucide="log-out" class="w-4 h-4 text-light-on-surface-variant" aria-hidden="true"></i>
+            <span data-design-text-token="label-md" class="font-body text-label-md">Logout</span>
+          </a>
+
+          <!-- Mobile Menu Toggle -->
+          <button id="mobile-menu-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle navigation menu" aria-expanded="false" class="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-md bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low cursor-pointer">
+            <i data-lucide="menu" class="w-5 h-5" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Drawer Menu -->
+      <div id="mobile-nav-drawer" class="hidden md:hidden border-t border-light-outline-variant bg-light-surface px-gutter-md py-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <a href="SafetyModeDashboard.html" class="px-3 py-2 rounded-md bg-light-primary-container text-light-on-primary-container font-body text-label-lg">
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <button type="button" data-coming-soon="Emergency Contacts" class="flex items-center justify-between px-3 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-label-md text-left cursor-pointer">
+            <span data-design-text-token="label-md">Emergency Contacts</span>
+            <span data-design-text-token="label-sm" class="px-2 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant text-label-sm">Coming soon</span>
+          </button>
+          <button type="button" data-coming-soon="Profile" class="flex items-center justify-between px-3 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-label-md text-left cursor-pointer">
+            <span data-design-text-token="label-md">Profile</span>
+            <span data-design-text-token="label-sm" class="px-2 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant text-label-sm">Coming soon</span>
+          </button>
+          <a href="../auth/Authentication.html" class="flex items-center gap-2 px-3 py-2 rounded-md text-light-on-surface hover:bg-light-surface-container-low font-body text-label-md border-t border-light-outline-variant mt-gutter-xs pt-gutter-sm">
+            <i data-lucide="log-out" class="w-4 h-4 text-light-on-surface-variant" aria-hidden="true"></i>
+            <span data-design-text-token="label-md">Logout</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <!-- Coming Soon Toast (Hidden by default) -->
+    <div id="coming-soon-banner" class="hidden max-w-6xl w-full mx-auto px-gutter-md sm:px-gutter-lg pt-gutter-md">
+      <div class="rounded-md bg-light-primary-container border border-light-outline-variant px-gutter-md py-2.5 flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm">
+          <i data-lucide="sparkles" class="w-4 h-4 text-light-on-primary-container shrink-0" aria-hidden="true"></i>
+          <p id="coming-soon-text" data-design-text-token="body-md" class="font-body text-body-md text-light-on-primary-container"></p>
+        </div>
+        <button id="dismiss-toast-btn" type="button" aria-label="Dismiss notice" class="text-light-on-primary-container hover:opacity-70 cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Dashboard Content -->
+    <main class="flex-1 w-full max-w-6xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-lg sm:py-gutter-xl flex flex-col gap-gutter-xl">
+
+      <!-- B. WELCOME SECTION -->
+      <section class="flex flex-col sm:flex-row sm:items-end justify-between gap-gutter-sm">
+        <div class="flex flex-col gap-gutter-xs">
+          <h1 data-design-text-token="display-lg" class="font-headline text-display-lg-mobile sm:text-display-lg text-light-on-surface">
+            Welcome back!
+          </h1>
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant text-pretty">
+            Your safety matters. We&#39;re here with you.
+          </p>
+        </div>
+        <div class="inline-flex items-center gap-gutter-sm px-3.5 py-2 rounded-md bg-light-surface-container-low border border-light-outline-variant self-start sm:self-auto">
+          <i data-lucide="calendar" class="w-4 h-4 text-light-on-surface-variant" aria-hidden="true"></i>
+          <time id="current-date-display" data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface tabular-nums">
+            Saturday, Nov 28, 2026
+          </time>
+        </div>
+      </section>
+
+      <!-- C. SAFETY MODE CARD -->
+      <section aria-labelledby="safety-mode-heading">
+        <article id="safety-mode-card" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-sm flex flex-col gap-gutter-lg transition-colors duration-state-change ease-state-change">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-gutter-lg">
+            <div class="flex flex-col gap-gutter-sm max-w-prose">
+              <div class="flex flex-wrap items-center gap-gutter-sm">
+                <!-- Status Badge -->
+                <span id="safety-status-badge" data-component-id="badge-status-inactive" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-light-surface-container border border-light-outline-variant text-light-on-surface-variant">
+                  <span id="safety-status-dot" class="w-2.5 h-2.5 rounded-full bg-light-outline" aria-hidden="true"></span>
+                  <span id="safety-status-text" data-design-text-token="label-sm" class="font-body text-label-sm tracking-wide">SAFETY MODE INACTIVE</span>
+                </span>
+              </div>
+
+              <h2 id="safety-mode-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">
+                Safety Mode
+              </h2>
+
+              <p id="safety-mode-desc" data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+                Activate Safety Mode before starting your journey. HERShield will monitor your active safety session for potential distress signals.
+              </p>
+            </div>
+
+            <!-- Action Button -->
+            <div class="flex flex-col items-stretch sm:items-end gap-gutter-sm shrink-0">
+              <button id="toggle-safety-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-3.5 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-on-surface focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change shadow-sm cursor-pointer">
+                <i id="safety-btn-icon" data-lucide="shield-check" class="w-5 h-5" aria-hidden="true"></i>
+                <span id="safety-btn-label" data-design-text-token="label-lg" class="font-body text-label-lg">Activate Safety Mode</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Monitoring Panel (Hidden when Inactive) -->
+          <div id="active-monitoring-panel" class="hidden pt-gutter-lg border-t border-light-outline-variant grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+            <!-- Session Duration Timer -->
+            <div class="rounded-md bg-light-surface border border-light-outline-variant p-gutter-md flex items-center justify-between gap-gutter-sm">
+              <div class="flex flex-col gap-0.5">
+                <span data-design-text-token="label-sm" class="font-body text-label-sm text-light-on-surface-variant">Session Duration</span>
+                <span id="session-timer" data-design-text-token="mono-lg" class="font-mono text-mono-lg text-light-on-surface tabular-nums">00:00:00</span>
+              </div>
+              <span class="w-9 h-9 rounded-md bg-success-tint text-on-success-tint flex items-center justify-center">
+                <i data-lucide="clock" class="w-4 h-4" aria-hidden="true"></i>
+              </span>
+            </div>
+
+            <!-- Microphone Monitoring (MOCK) -->
+            <div class="rounded-md bg-light-surface border border-light-outline-variant p-gutter-md flex items-center gap-gutter-sm">
+              <span class="w-9 h-9 rounded-md bg-success-tint text-on-success-tint flex items-center justify-center shrink-0">
+                <i data-lucide="mic" class="w-4 h-4" aria-hidden="true"></i>
+              </span>
+              <div class="flex flex-col gap-0.5">
+                <div class="flex items-center gap-1.5">
+                  <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface">Microphone</span>
+                  <span data-design-text-token="label-sm" class="px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-mono text-label-sm">MOCK</span>
+                </div>
+                <span data-design-text-token="label-sm" class="font-body text-label-sm text-on-success-tint">Active · Simulated audio check</span>
+              </div>
+            </div>
+
+            <!-- Location Monitoring (MOCK) -->
+            <div class="rounded-md bg-light-surface border border-light-outline-variant p-gutter-md flex items-center gap-gutter-sm">
+              <span class="w-9 h-9 rounded-md bg-success-tint text-on-success-tint flex items-center justify-center shrink-0">
+                <i data-lucide="map-pin" class="w-4 h-4" aria-hidden="true"></i>
+              </span>
+              <div class="flex flex-col gap-0.5">
+                <div class="flex items-center gap-1.5">
+                  <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface">Location</span>
+                  <span data-design-text-token="label-sm" class="px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-mono text-label-sm">MOCK</span>
+                </div>
+                <span data-design-text-token="label-sm" class="font-body text-label-sm text-on-success-tint">Active · Simulated route check</span>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- D. QUICK STATUS CARDS -->
+      <section aria-label="Quick status overview">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-stretch">
+          <!-- Stat 1: Safety Sessions -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm">
+            <header class="flex items-center justify-between gap-gutter-sm">
+              <h3 data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Safety Sessions</h3>
+              <span class="w-9 h-9 rounded-md bg-light-primary-container text-light-on-primary-container flex items-center justify-center">
+                <i data-lucide="shield" class="w-4 h-4" aria-hidden="true"></i>
+              </span>
+            </header>
+            <p data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface tabular-nums">
+              12 total sessions
+            </p>
+          </article>
+
+          <!-- Stat 2: Emergency Contacts -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm">
+            <header class="flex items-center justify-between gap-gutter-sm">
+              <h3 data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Emergency Contacts</h3>
+              <span class="w-9 h-9 rounded-md bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center">
+                <i data-lucide="users" class="w-4 h-4" aria-hidden="true"></i>
+              </span>
+            </header>
+            <p data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface tabular-nums">
+              3 trusted contacts
+            </p>
+          </article>
+
+          <!-- Stat 3: Last Safety Check -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm">
+            <header class="flex items-center justify-between gap-gutter-sm">
+              <h3 data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Last Safety Check</h3>
+              <span class="w-9 h-9 rounded-md bg-success-tint text-on-success-tint flex items-center justify-center">
+                <i data-lucide="check-circle-2" class="w-4 h-4" aria-hidden="true"></i>
+              </span>
+            </header>
+            <p data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface tabular-nums">
+              Yesterday, 8:30 PM
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- E. EMERGENCY CONTACTS PREVIEW & F. SAFETY INFORMATION -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-start">
+        <!-- E. Emergency Contacts Preview -->
+        <section class="lg:col-span-2" aria-labelledby="contacts-heading">
+          <article data-component-id="card-contacts" data-component-type="card" data-component-variant="outlined" class="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+            <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <h2 id="contacts-heading" data-design-text-token="title-lg" class="font-body text-title-lg text-light-on-surface">
+                  Emergency Contacts
+                </h2>
+                <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center justify-center min-w-[24px] h-6 px-2 rounded-full bg-light-primary-container text-light-on-primary-container">
+                  <span data-design-text-token="label-sm" class="font-body text-label-sm tabular-nums">3</span>
+                </span>
+              </div>
+              <button type="button" data-coming-soon="Manage Contacts" class="inline-flex items-center gap-1 font-body text-label-md text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-4 shrink-0 cursor-pointer">
+                <span data-design-text-token="label-md">Manage Contacts</span>
+              </button>
+            </header>
+
+            <div class="divide-y divide-light-outline-variant">
+              <!-- Contact 1: Mom -->
+              <div class="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-xs sm:gap-gutter-md">
+                <div class="flex items-center gap-gutter-md">
+                  <div class="w-10 h-10 rounded-full bg-light-primary-container text-light-on-primary-container flex items-center justify-center font-body text-label-lg shrink-0" aria-hidden="true">
+                    M
+                  </div>
+                  <div class="flex flex-col">
+                    <span data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Mom</span>
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Mother</span>
+                  </div>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums pl-14 sm:pl-0">
+                  +1 (555) 234-8910
+                </span>
+              </div>
+
+              <!-- Contact 2: Best Friend -->
+              <div class="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-xs sm:gap-gutter-md">
+                <div class="flex items-center gap-gutter-md">
+                  <div class="w-10 h-10 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-body text-label-lg shrink-0" aria-hidden="true">
+                    CV
+                  </div>
+                  <div class="flex flex-col">
+                    <span data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Chloe Vance</span>
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Best Friend</span>
+                  </div>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums pl-14 sm:pl-0">
+                  +1 (555) 391-4428
+                </span>
+              </div>
+
+              <!-- Contact 3: Emergency Contact -->
+              <div class="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-xs sm:gap-gutter-md">
+                <div class="flex items-center gap-gutter-md">
+                  <div class="w-10 h-10 rounded-full bg-light-surface-container text-light-on-surface flex items-center justify-center font-body text-label-lg shrink-0" aria-hidden="true">
+                    CS
+                  </div>
+                  <div class="flex flex-col">
+                    <span data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Campus Security</span>
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Emergency Contact</span>
+                  </div>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums pl-14 sm:pl-0">
+                  +1 (555) 900-2411
+                </span>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <!-- F. SAFETY INFORMATION -->
+        <section class="lg:col-span-1" aria-labelledby="tips-heading">
+          <article data-component-id="card-tips" data-component-type="card" data-component-variant="filled" class="bg-light-primary-container border border-light-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+            <header class="flex items-center gap-gutter-sm">
+              <span class="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+                <i data-lucide="info" class="w-4 h-4" aria-hidden="true"></i>
+              </span>
+              <h2 id="tips-heading" data-design-text-token="title-lg" class="font-body text-title-lg text-light-on-primary-container">
+                Stay prepared
+              </h2>
+            </header>
+
+            <ul class="flex flex-col gap-gutter-sm">
+              <li class="flex items-start gap-gutter-sm">
+                <i data-lucide="battery-charging" class="w-4 h-4 text-light-on-primary-container shrink-0 mt-1" aria-hidden="true"></i>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">Keep your phone charged.</span>
+              </li>
+              <li class="flex items-start gap-gutter-sm">
+                <i data-lucide="share-2" class="w-4 h-4 text-light-on-primary-container shrink-0 mt-1" aria-hidden="true"></i>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">Share your journey with someone you trust.</span>
+              </li>
+              <li class="flex items-start gap-gutter-sm">
+                <i data-lucide="shield-alert" class="w-4 h-4 text-light-on-primary-container shrink-0 mt-1" aria-hidden="true"></i>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">Activate Safety Mode before travelling alone.</span>
+              </li>
+            </ul>
+          </article>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      // Set current date
+      const dateEl = document.getElementById('current-date-display');
+      if (dateEl) {
+        try {
+          const now = new Date();
+          dateEl.textContent = now.toLocaleDateString('en-US', {
+            weekday: 'long',
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric'
+          });
+        } catch (e) {
+          // Keep fallback date
+        }
+      }
+
+      // Mobile menu toggle
+      const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+      const mobileNavDrawer = document.getElementById('mobile-nav-drawer');
+      if (mobileMenuBtn && mobileNavDrawer) {
+        mobileMenuBtn.addEventListener('click', () => {
+          const isOpen = !mobileNavDrawer.classList.contains('hidden');
+          mobileNavDrawer.classList.toggle('hidden', isOpen);
+          mobileMenuBtn.setAttribute('aria-expanded', String(!isOpen));
+        });
+      }
+
+      // Coming soon toast
+      const comingSoonBanner = document.getElementById('coming-soon-banner');
+      const comingSoonText = document.getElementById('coming-soon-text');
+      const dismissToastBtn = document.getElementById('dismiss-toast-btn');
+
+      document.querySelectorAll('[data-coming-soon]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const feature = btn.getAttribute('data-coming-soon');
+          comingSoonText.textContent = feature + ' is coming soon in the next release.';
+          comingSoonBanner.classList.remove('hidden');
+        });
+      });
+
+      if (dismissToastBtn) {
+        dismissToastBtn.addEventListener('click', () => {
+          comingSoonBanner.classList.add('hidden');
+        });
+      }
+
+      // Safety Mode Interactive State
+      let isSafetyActive = false;
+      let elapsedSeconds = 0;
+      let timerInterval = null;
+
+      const card = document.getElementById('safety-mode-card');
+      const badge = document.getElementById('safety-status-badge');
+      const dot = document.getElementById('safety-status-dot');
+      const statusText = document.getElementById('safety-status-text');
+      const toggleBtn = document.getElementById('toggle-safety-btn');
+      const btnLabel = document.getElementById('safety-btn-label');
+      const monitoringPanel = document.getElementById('active-monitoring-panel');
+      const timerDisplay = document.getElementById('session-timer');
+
+      function formatDuration(totalSeconds) {
+        const hrs = String(Math.floor(totalSeconds / 3600)).padStart(2, '0');
+        const mins = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, '0');
+        const secs = String(totalSeconds % 60).padStart(2, '0');
+        return hrs + ':' + mins + ':' + secs;
+      }
+
+      function updateSafetyUI() {
+        if (isSafetyActive) {
+          card.classList.remove('bg-light-surface', 'border-light-outline-variant');
+          card.classList.add('bg-light-secondary-container', 'border-light-secondary');
+
+          badge.classList.remove('bg-light-surface-container', 'border-light-outline-variant', 'text-light-on-surface-variant');
+          badge.classList.add('bg-success-tint', 'border-light-secondary', 'text-on-success-tint');
+
+          dot.classList.remove('bg-light-outline');
+          dot.classList.add('bg-success');
+
+          statusText.textContent = 'SAFETY MODE ACTIVE';
+
+          toggleBtn.classList.remove('bg-light-primary', 'text-light-on-primary', 'hover:bg-light-primary-hover');
+          toggleBtn.classList.add('bg-danger', 'text-light-surface', 'hover:opacity-90');
+          btnLabel.textContent = 'Stop Safety Mode';
+
+          monitoringPanel.classList.remove('hidden');
+        } else {
+          card.classList.add('bg-light-surface', 'border-light-outline-variant');
+          card.classList.remove('bg-light-secondary-container', 'border-light-secondary');
+
+          badge.classList.add('bg-light-surface-container', 'border-light-outline-variant', 'text-light-on-surface-variant');
+          badge.classList.remove('bg-success-tint', 'border-light-secondary', 'text-on-success-tint');
+
+          dot.classList.add('bg-light-outline');
+          dot.classList.remove('bg-success');
+
+          statusText.textContent = 'SAFETY MODE INACTIVE';
+
+          toggleBtn.classList.add('bg-light-primary', 'text-light-on-primary', 'hover:bg-light-primary-hover');
+          toggleBtn.classList.remove('bg-danger', 'text-light-surface', 'hover:opacity-90');
+          btnLabel.textContent = 'Activate Safety Mode';
+
+          monitoringPanel.classList.add('hidden');
+        }
+      }
+
+      toggleBtn.addEventListener('click', () => {
+        isSafetyActive = !isSafetyActive;
+        if (isSafetyActive) {
+          elapsedSeconds = 0;
+          timerDisplay.textContent = '00:00:00';
+          timerInterval = setInterval(() => {
+            elapsedSeconds += 1;
+            timerDisplay.textContent = formatDuration(elapsedSeconds);
+          }, 1000);
+        } else {
+          if (timerInterval) {
+            clearInterval(timerInterval);
+            timerInterval = null;
+          }
+          elapsedSeconds = 0;
+          timerDisplay.textContent = '00:00:00';
+        }
+        updateSafetyUI();
+      });
+    })();
+  </script>
+
+
+</body></html>

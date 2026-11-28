@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SafetySession",
+  "type": "object",
+  "properties": {
+    "session_id": { "type": "string" },
+    "status": { "type": "string" }
+  },
+  "required": ["session_id", "status"]
+}

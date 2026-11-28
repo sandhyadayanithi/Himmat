@@ -1,0 +1,334 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#F4C542">
+  <title>HERShield — Sign In</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'pineapple-yellow': '#F4C542',
+        'natural-green': '#8BAF65',
+        'light-accent-bg': '#FFF9E8',
+        'border-subtle': '#EEEEEE',
+        'text-secondary': '#777777',
+        'success': '#4F9B70',
+        'on-success': '#0E2000',
+        'success-tint': '#EEF7F1',
+        'on-success-tint': '#1D422C',
+        'danger': '#E46D6D',
+        'on-danger': '#2B0B0B',
+        'danger-tint': '#FDF0F0',
+        'light-primary': '#F4C542',
+        'light-on-primary': '#242424',
+        'light-primary-hover': '#E5B532',
+        'light-primary-container': '#FFF9E8',
+        'light-on-primary-container': '#3E2E00',
+        'light-secondary': '#8BAF65',
+        'light-on-secondary': '#0E2000',
+        'light-secondary-container': '#F2F7EC',
+        'light-on-secondary-container': '#1D3700',
+        'light-surface': '#FFFFFF',
+        'light-surface-container-low': '#FAFAFA',
+        'light-surface-container': '#F5F5F5',
+        'light-on-surface': '#242424',
+        'light-on-surface-variant': '#5F5E5E',
+        'light-outline': '#D4D4D4',
+        'light-outline-variant': '#EEEEEE',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Wix Madefor Display"', 'sans-serif'],
+        'headline': ['"Wix Madefor Display"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-lg': ['24px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@600;700&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Red+Hat+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col justify-between bg-light-surface px-gutter-md py-gutter-xl sm:px-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Top Brand Header -->
+    <header class="w-full max-w-md mx-auto flex flex-col items-center text-center gap-gutter-sm pt-gutter-md">
+      <div class="flex items-center gap-gutter-sm">
+        <div class="w-10 h-10 rounded-md bg-light-primary flex items-center justify-center shadow-sm" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 2.5L4.5 5.8V11.4C4.5 16.35 7.7 20.95 12 22.5C16.3 20.95 19.5 16.35 19.5 11.4V5.8L12 2.5Z" stroke="#242424" stroke-width="2" stroke-linejoin="round"></path>
+            <path d="M9.5 12.2L11.2 13.9L14.8 10.3" stroke="#242424" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </div>
+        <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface tracking-tight">HERShield</span>
+      </div>
+      <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+        Your safety. Your voice. Your shield.
+      </p>
+    </header>
+
+    <!-- Centered Authentication Card -->
+    <main class="w-full max-w-md mx-auto my-gutter-xl">
+      <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-sm flex flex-col gap-gutter-lg">
+        <!-- Mode Toggle (Login / Sign Up) -->
+        <div class="grid grid-cols-2 p-1 rounded-md bg-light-surface-container border border-light-outline-variant" role="tablist" aria-label="Authentication mode">
+          <button id="tab-login" type="button" role="tab" aria-selected="true" class="py-2 px-gutter-md rounded-sm bg-light-surface text-light-on-surface shadow-sm font-body text-label-lg transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span data-design-text-token="label-lg">Log In</span>
+          </button>
+          <button id="tab-signup" type="button" role="tab" aria-selected="false" class="py-2 px-gutter-md rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-body text-label-lg transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span data-design-text-token="label-lg">Sign Up</span>
+          </button>
+        </div>
+
+        <!-- Form Heading -->
+        <div class="flex flex-col gap-gutter-xs">
+          <h1 id="auth-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">
+            Welcome back
+          </h1>
+          <p id="auth-subheading" data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+            Sign in to access your Safety Mode dashboard.
+          </p>
+        </div>
+
+        <!-- Inline Status Banner (Hidden by default) -->
+        <div id="auth-feedback" class="hidden rounded-md px-gutter-md py-3 border text-body-md font-body" role="status"></div>
+
+        <!-- Auth Form -->
+        <form id="auth-form" class="flex flex-col gap-gutter-md" novalidate>
+          <!-- Name Field (Sign Up Only) -->
+          <div id="signup-name-wrapper" class="hidden">
+            <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface">Full name</span>
+              <div class="relative flex items-center">
+                <span aria-hidden="true" class="absolute left-3.5 text-light-on-surface-variant pointer-events-none flex items-center">
+                  <i data-lucide="user" class="w-4 h-4"></i>
+                </span>
+                <input id="input-name" type="text" placeholder="Maya Lin" autocomplete="name" class="w-full rounded-md border border-light-outline-variant bg-light-surface pl-10 pr-gutter-md py-2.5 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary focus:ring-opacity-30 focus:outline-none transition-colors duration-state-change ease-state-change">
+              </div>
+            </label>
+          </div>
+
+          <!-- Email Field -->
+          <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface">Email address</span>
+            <div class="relative flex items-center">
+              <span aria-hidden="true" class="absolute left-3.5 text-light-on-surface-variant pointer-events-none flex items-center">
+                <i data-lucide="mail" class="w-4 h-4"></i>
+              </span>
+              <input id="input-email" type="email" value="maya@hershield.app" placeholder="you@example.com" inputmode="email" autocomplete="email" required class="w-full rounded-md border border-light-outline-variant bg-light-surface pl-10 pr-gutter-md py-2.5 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary focus:ring-opacity-30 focus:outline-none transition-colors duration-state-change ease-state-change">
+            </div>
+          </label>
+
+          <!-- Password Field -->
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <label for="input-password" data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface">Password</label>
+              <button id="forgot-password-btn" type="button" class="font-body text-label-sm text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-2 cursor-pointer">
+                <span data-design-text-token="label-sm">Forgot password?</span>
+              </button>
+            </div>
+            <div class="relative flex items-center">
+              <span aria-hidden="true" class="absolute left-3.5 text-light-on-surface-variant pointer-events-none flex items-center">
+                <i data-lucide="lock" class="w-4 h-4"></i>
+              </span>
+              <input id="input-password" type="password" value="SafetyFirst2026" placeholder="Enter your password" autocomplete="current-password" required class="w-full rounded-md border border-light-outline-variant bg-light-surface pl-10 pr-11 py-2.5 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary focus:ring-opacity-30 focus:outline-none transition-colors duration-state-change ease-state-change">
+              <button id="toggle-password-btn" type="button" aria-label="Show password" class="absolute right-3 text-light-on-surface-variant hover:text-light-on-surface p-1 rounded-sm cursor-pointer">
+                <i data-lucide="eye" class="w-4 h-4" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Submit Button -->
+          <button id="submit-auth-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full mt-gutter-xs inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-on-surface focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change shadow-sm cursor-pointer">
+            <span id="submit-btn-label" data-design-text-token="label-lg" class="font-body text-label-lg">Log In</span>
+            <i data-lucide="arrow-right" class="w-4 h-4" aria-hidden="true"></i>
+          </button>
+        </form>
+
+        <!-- Privacy Reassurance -->
+        <div class="flex items-start gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
+          <i data-lucide="shield-check" class="w-4 h-4 text-success shrink-0 mt-0.5" aria-hidden="true"></i>
+          <p data-design-text-token="label-sm" class="font-body text-label-sm text-light-on-surface-variant text-pretty">
+            Private by design. Voice intelligence only activates when you turn on Safety Mode.
+          </p>
+        </div>
+
+        <!-- Bottom Switch Link -->
+        <p class="text-center font-body text-body-md text-light-on-surface-variant">
+          <span id="switch-prompt" data-design-text-token="body-md">Don&#39;t have an account?</span>
+          <button id="switch-mode-link" type="button" class="font-body text-label-lg text-light-on-surface underline decoration-light-primary decoration-2 underline-offset-4 hover:opacity-80 ml-1 cursor-pointer">
+            <span id="switch-link-label" data-design-text-token="label-lg">Create account</span>
+          </button>
+        </p>
+      </article>
+    </main>
+
+    <!-- Subtle Footer -->
+    <footer class="w-full max-w-md mx-auto text-center pb-gutter-md">
+      <p data-design-text-token="label-sm" class="font-body text-label-sm text-light-on-surface-variant">
+        HERShield PWA Foundation · Mock Authentication Preview
+      </p>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      let isSignUp = false;
+
+      const tabLogin = document.getElementById('tab-login');
+      const tabSignup = document.getElementById('tab-signup');
+      const nameWrapper = document.getElementById('signup-name-wrapper');
+      const heading = document.getElementById('auth-heading');
+      const subheading = document.getElementById('auth-subheading');
+      const submitLabel = document.getElementById('submit-btn-label');
+      const switchPrompt = document.getElementById('switch-prompt');
+      const switchLinkLabel = document.getElementById('switch-link-label');
+      const switchModeLink = document.getElementById('switch-mode-link');
+      const forgotBtn = document.getElementById('forgot-password-btn');
+      const feedback = document.getElementById('auth-feedback');
+      const form = document.getElementById('auth-form');
+      const emailInput = document.getElementById('input-email');
+      const passwordInput = document.getElementById('input-password');
+      const togglePasswordBtn = document.getElementById('toggle-password-btn');
+
+      function showFeedback(message, tone) {
+        feedback.textContent = message;
+        feedback.className = 'rounded-md px-gutter-md py-3 border text-body-md font-body ' +
+          (tone === 'error'
+            ? 'bg-danger-tint border-danger text-on-danger'
+            : 'bg-success-tint border-light-secondary text-on-success-tint');
+        feedback.classList.remove('hidden');
+      }
+
+      function setMode(signUpMode) {
+        isSignUp = signUpMode;
+        feedback.classList.add('hidden');
+
+        if (isSignUp) {
+          tabSignup.classList.add('bg-light-surface', 'text-light-on-surface', 'shadow-sm');
+          tabSignup.classList.remove('text-light-on-surface-variant');
+          tabSignup.setAttribute('aria-selected', 'true');
+
+          tabLogin.classList.remove('bg-light-surface', 'text-light-on-surface', 'shadow-sm');
+          tabLogin.classList.add('text-light-on-surface-variant');
+          tabLogin.setAttribute('aria-selected', 'false');
+
+          nameWrapper.classList.remove('hidden');
+          heading.textContent = 'Create your shield';
+          subheading.textContent = 'Set up your HERShield account to stay protected.';
+          submitLabel.textContent = 'Create Account';
+          switchPrompt.textContent = 'Already have an account?';
+          switchLinkLabel.textContent = 'Log in';
+          forgotBtn.classList.add('hidden');
+        } else {
+          tabLogin.classList.add('bg-light-surface', 'text-light-on-surface', 'shadow-sm');
+          tabLogin.classList.remove('text-light-on-surface-variant');
+          tabLogin.setAttribute('aria-selected', 'true');
+
+          tabSignup.classList.remove('bg-light-surface', 'text-light-on-surface', 'shadow-sm');
+          tabSignup.classList.add('text-light-on-surface-variant');
+          tabSignup.setAttribute('aria-selected', 'false');
+
+          nameWrapper.classList.add('hidden');
+          heading.textContent = 'Welcome back';
+          subheading.textContent = 'Sign in to access your Safety Mode dashboard.';
+          submitLabel.textContent = 'Log In';
+          switchPrompt.textContent = "Don't have an account?";
+          switchLinkLabel.textContent = 'Create account';
+          forgotBtn.classList.remove('hidden');
+        }
+      }
+
+      tabLogin.addEventListener('click', () => setMode(false));
+      tabSignup.addEventListener('click', () => setMode(true));
+      switchModeLink.addEventListener('click', () => setMode(!isSignUp));
+
+      forgotBtn.addEventListener('click', () => {
+        showFeedback('Password reset is a visual preview in this prototype. Use any sample email and password to continue.', 'success');
+      });
+
+      togglePasswordBtn.addEventListener('click', () => {
+        const isHidden = passwordInput.type === 'password';
+        passwordInput.type = isHidden ? 'text' : 'password';
+        togglePasswordBtn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+      });
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const email = emailInput.value.trim();
+        const password = passwordInput.value.trim();
+
+        if (!email || !password) {
+          showFeedback('Please enter both an email address and password.', 'error');
+          return;
+        }
+
+        try {
+          sessionStorage.setItem('hershield_user_email', email);
+        } catch (err) {
+          // Ignore storage errors in sandboxed iframes
+        }
+
+        showFeedback(isSignUp ? 'Account created! Redirecting to your Safety Mode dashboard...' : 'Signed in! Redirecting to your Safety Mode dashboard...', 'success');
+
+        setTimeout(() => {
+          window.location.href = '../dashboard/SafetyModeDashboard.html';
+        }, 500);
+      });
+    })();
+  </script>
+
+
+</body></html>

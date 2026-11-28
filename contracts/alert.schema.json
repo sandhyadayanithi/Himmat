@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RiskAlert",
+  "type": "object",
+  "properties": {
+    "alert_id": { "type": "string" },
+    "session_id": { "type": "string" },
+    "severity": { "type": "string" }
+  },
+  "required": ["alert_id", "session_id", "severity"]
+}
