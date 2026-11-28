@@ -1,10 +1,19 @@
 {
-  "name": "HerShield",
-  "short_name": "HerShield",
-  "description": "HerShield safety application",
-  "start_url": "/",
+  "name": "HERShield",
+  "short_name": "HERShield",
+  "description": "Your safety. Your voice. Your shield. AI-powered women's safety Progressive Web Application.",
+  "start_url": "/auth",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#000000",
-  "icons": []
+  "background_color": "#FFFFFF",
+  "theme_color": "#F4C542",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }
