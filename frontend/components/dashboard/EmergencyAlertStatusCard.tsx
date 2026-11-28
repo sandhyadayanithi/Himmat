@@ -44,13 +44,13 @@ export function EmergencyAlertStatusCard({
                 Emergency Alert Protocol
               </h3>
               <p className="font-body text-label-sm text-light-on-surface-variant">
-                Instant SOS, Appwrite Push & Bird SMS dispatch
+                No active emergency · Standby for instant SOS, Appwrite Push & Bird SMS dispatch
               </p>
             </div>
           </div>
 
           <span className="px-2.5 py-0.5 rounded-full bg-success-tint text-on-success-tint text-label-sm font-semibold">
-            STANDBY
+            NO ACTIVE EMERGENCY
           </span>
         </div>
 

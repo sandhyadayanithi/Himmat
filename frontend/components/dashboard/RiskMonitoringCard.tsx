@@ -17,17 +17,19 @@ import type { RiskEvaluationResult, RiskLevel } from '@/types/hershield';
 interface RiskMonitoringCardProps {
   evaluation: RiskEvaluationResult | null;
   isEvaluating: boolean;
+  isMonitoring?: boolean;
   onSimulateD2Chunk?: () => void;
 }
 
 export function RiskMonitoringCard({
   evaluation,
   isEvaluating,
+  isMonitoring = true,
   onSimulateD2Chunk,
 }: RiskMonitoringCardProps) {
   const riskLevel: RiskLevel = evaluation?.risk_level ?? 'LOW';
-  const riskScore = evaluation?.risk_score ?? 0.12;
-  const action = evaluation?.recommended_action ?? 'MONITOR';
+  const riskScore = isMonitoring ? (evaluation?.risk_score ?? 0.12) : 0.05;
+  const action = isMonitoring ? (evaluation?.recommended_action ?? 'MONITOR') : 'STANDBY';
   const breakdown = evaluation?.breakdown;
 
   // Level Badge Styling
@@ -89,9 +91,17 @@ export function RiskMonitoringCard({
           )}
 
           <span
-            className={`inline-flex items-center px-2.5 py-1 rounded-full text-label-sm font-semibold tracking-wider ${currentTheme.badgeBg} ${currentTheme.badgeText}`}
+            className={`inline-flex items-center px-2.5 py-1 rounded-full text-label-sm font-semibold tracking-wider ${
+              !isMonitoring
+                ? 'bg-light-surface-container text-light-on-surface-variant'
+                : `${currentTheme.badgeBg} ${currentTheme.badgeText}`
+            }`}
           >
-            {isEvaluating ? 'EVALUATING...' : currentTheme.label}
+            {isEvaluating
+              ? 'EVALUATING...'
+              : !isMonitoring
+              ? 'MONITORING INACTIVE'
+              : currentTheme.label}
           </span>
         </div>
       </div>

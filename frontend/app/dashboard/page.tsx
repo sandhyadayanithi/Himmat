@@ -642,45 +642,73 @@ export default function DashboardPage() {
 
       {/* Main Dashboard Content */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-lg sm:py-gutter-xl flex flex-col gap-gutter-xl">
+        {/* 1. Header & Welcome section */}
         <WelcomeSection />
 
-        {/* Master Safety Mode Switch & Timer */}
+        {/* 2. Safety Mode activation card */}
         <SafetyModeCard
           status={safetyStatus}
           elapsedSeconds={elapsedSeconds}
           voiceMonitoring={{
             label: 'Microphone',
-            detail: 'Active · Simulated audio check (D2 interface)',
+            detail: isSafetyActive
+              ? 'Active · Continuous audio check (D2 interface)'
+              : 'Standby · Voice analysis ready',
             isMock: true,
             active: isSafetyActive,
           }}
           locationMonitoring={{
-            label: 'GPS Geolocation & Maps',
+            label: 'GPS Geolocation & OpenStreetMap',
             detail: isSafetyActive
               ? `Live · ±${Math.round(location?.accuracy ?? 15)}m accuracy (D3)`
-              : 'Standby',
+              : 'Standby · Ready to track',
             isMock: false,
             active: isSafetyActive,
           }}
           onToggle={handleToggleSafetyMode}
         />
 
-        {/* Quick Status Cards */}
-        <section aria-label="Quick status overview">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-stretch">
-            {stats.map((stat) => (
-              <StatsCard key={stat.id} stat={stat} />
-            ))}
-          </div>
-        </section>
+        {/* 3. Live Monitoring & Risk Status */}
+        <RiskMonitoringCard
+          evaluation={riskEvaluation}
+          isEvaluating={isEvaluating}
+          isMonitoring={isSafetyActive}
+          onSimulateD2Chunk={handleSimulateD2Chunk}
+        />
 
-        {/* Trusted Contacts FCM Dashboard & Safety Tips */}
+        {/* 4. Current Location & OpenStreetMap */}
+        <LocationMapCard
+          location={location}
+          trail={trail}
+          permissionState={locationPermission}
+          isTracking={isSafetyActive}
+          onRefreshLocation={() => startLocationWatch()}
+          onRequestPermission={() => startLocationWatch()}
+        />
+
+        {/* 5. Emergency Alert Status */}
+        <EmergencyAlertStatusCard
+          activeAlert={activeAlert}
+          onResolveAlert={handleResolveAlert}
+          onTriggerManualSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Manual SOS button clicked')}
+        />
+
+        {/* 6. Trusted Contacts & Notification Status */}
+        <TrustedContactsDashboard
+          contacts={contacts}
+          onSendTestPing={handleSendTestPing}
+        />
+
+        {/* 7. Quick Status Cards and Safety Tips */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-start">
           <div className="lg:col-span-2">
-            <TrustedContactsDashboard
-              contacts={contacts}
-              onSendTestPing={handleSendTestPing}
-            />
+            <section aria-label="Quick status overview">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-stretch">
+                {stats.map((stat) => (
+                  <StatsCard key={stat.id} stat={stat} />
+                ))}
+              </div>
+            </section>
           </div>
           <SafetyTips tips={MOCK_SAFETY_TIPS} />
         </div>
