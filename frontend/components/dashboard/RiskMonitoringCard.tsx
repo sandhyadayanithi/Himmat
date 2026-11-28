@@ -187,12 +187,41 @@ export function RiskMonitoringCard({
         </span>
       </div>
 
-      {/* Action Recommendation */}
-      <div className="flex items-center justify-between text-label-sm font-body text-light-on-surface-variant border-t border-light-outline-variant pt-gutter-sm">
-        <span>Recommended Action:</span>
-        <span className="font-mono font-semibold text-light-on-surface">
-          {action}
-        </span>
+      {/* Action Recommendation & Reason Codes */}
+      <div className="flex flex-col gap-2 border-t border-light-outline-variant pt-gutter-sm">
+        <div className="flex items-center justify-between text-label-sm font-body text-light-on-surface-variant">
+          <span>Recommended Action:</span>
+          <span className="font-mono font-semibold text-light-on-surface">
+            {action}
+          </span>
+        </div>
+
+        {/* Reason Codes & Evidence Quality Badges */}
+        {evaluation?.reason_codes && evaluation.reason_codes.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-[11px] font-mono text-light-on-surface-variant mr-1">
+              Signals:
+            </span>
+            {evaluation.reason_codes.map((code) => (
+              <span
+                key={code}
+                className="px-2 py-0.5 rounded text-[10px] font-mono bg-light-surface-container border border-light-outline-variant text-light-on-surface"
+              >
+                {code}
+              </span>
+            ))}
+            {evaluation.evidence_quality && (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-pineapple-yellow/20 text-light-on-primary-container">
+                Quality: {evaluation.evidence_quality}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Probabilistic Disclaimer Notice */}
+        <p className="font-body text-[11px] text-light-on-surface-variant italic opacity-80 pt-0.5">
+          * Threat calculations represent probabilistic risk assessment derived from acoustic & text signals, not confirmed facts.
+        </p>
       </div>
     </Card>
   );

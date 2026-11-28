@@ -65,7 +65,7 @@ app.include_router(alerts_router, prefix="/api/v1")
 
 @app.get("/health", summary="Health check reporting service and config readiness")
 async def health_check() -> dict[str, object]:
-    """Health check endpoint reporting service, database, and firebase status."""
+    """Health check endpoint reporting service, database, Appwrite, and Bird SMS status."""
     firebase_app = init_firebase_app()
     return {
         "status": "ok",
@@ -73,7 +73,10 @@ async def health_check() -> dict[str, object]:
         "version": "1.0.0",
         "environment": settings.app_env,
         "database_configured": bool(settings.active_database_url),
+        "appwrite_configured": settings.is_appwrite_configured,
+        "bird_sms_configured": settings.is_bird_sms_configured,
+        "bird_email_configured": settings.is_bird_email_configured,
+        "map_provider": "OpenStreetMap",
         "firebase_project_id": settings.firebase_project_id or None,
         "firebase_admin_initialized": firebase_app is not None,
-        "firebase_service_account_present": settings.resolved_firebase_credentials_path.exists(),
     }

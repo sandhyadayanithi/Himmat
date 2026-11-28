@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  HelpCircle,
   Lock,
+  Radio,
   Shield,
   ShieldAlert,
-  VolumeX,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
@@ -16,6 +17,8 @@ interface DiscreetSafetyCheckModalProps {
   timeoutSeconds?: number;
   onConfirmSafe: (pin?: string) => void;
   onTriggerDuress: (pin?: string) => void;
+  onRequestHelp?: () => void;
+  onManualSOS?: () => void;
   onTimeout: () => void;
 }
 
@@ -24,11 +27,29 @@ export function DiscreetSafetyCheckModal({
   timeoutSeconds = 45,
   onConfirmSafe,
   onTriggerDuress,
+  onRequestHelp,
+  onManualSOS,
   onTimeout,
 }: DiscreetSafetyCheckModalProps) {
   const [timeLeft, setTimeLeft] = useState(timeoutSeconds);
   const [enteredPin, setEnteredPin] = useState('');
   const [showPinInput, setShowPinInput] = useState(false);
+
+  // Keyboard navigation & accessibility
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      if (!isOpen) return;
+      if (e.key === 'Escape') {
+        onConfirmSafe();
+      }
+    },
+    [isOpen, onConfirmSafe]
+  );
+
+  useEffect(() => {
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleKeyDown]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -68,10 +89,10 @@ export function DiscreetSafetyCheckModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="safety-check-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm animate-in fade-in duration-200"
     >
-      <div className="w-full max-w-md rounded-lg bg-light-surface border-2 border-pineapple-yellow shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
-        {/* Subtle, Discreet Header */}
+      <div className="w-full max-w-md rounded-lg bg-light-surface border-2 border-pineapple-yellow shadow-2xl p-gutter-lg flex flex-col gap-gutter-md">
+        {/* Subtle, Non-Alarming Header */}
         <div className="flex items-start justify-between gap-gutter-sm">
           <div className="flex items-center gap-2">
             <span className="w-8 h-8 rounded-full bg-light-primary-container text-light-on-primary-container flex items-center justify-center">
@@ -85,32 +106,66 @@ export function DiscreetSafetyCheckModal({
                 Safety Check-in
               </h3>
               <p className="font-body text-label-sm text-light-on-surface-variant">
-                HERShield detected unusual activity
+                Unusual acoustic activity noted
               </p>
             </div>
           </div>
 
-          <div className="px-2 py-1 rounded bg-light-primary-container font-mono text-mono-sm text-light-on-primary-container font-semibold tabular-nums">
+          <div
+            className="px-2.5 py-1 rounded-full bg-light-primary-container font-mono text-mono-sm text-light-on-primary-container font-semibold tabular-nums"
+            aria-live="polite"
+          >
             00:{timeLeft < 10 ? `0${timeLeft}` : timeLeft}
           </div>
         </div>
 
         {/* Informative Guidance */}
         <div className="p-3 rounded-md bg-light-primary-container/40 border border-light-outline-variant font-body text-body-md text-light-on-surface">
-          Please confirm you are safe. If this was a momentary sound or false trigger, tap below to resume normal monitoring.
+          Please confirm you are safe. If this was a momentary sound or conversation spike, tap below to resume normal monitoring.
         </div>
 
-        {/* Primary Safe Button */}
-        <Button
-          type="button"
-          variant="primary"
-          size="lg"
-          onClick={() => onConfirmSafe()}
-          className="w-full justify-center text-title-md font-semibold"
-        >
-          <CheckCircle2 className="w-5 h-5 mr-2" />
-          I am Safe · Dismiss Check
-        </Button>
+        {/* Action Buttons */}
+        <div className="flex flex-col gap-2">
+          {/* Primary Safe Confirmation */}
+          <Button
+            type="button"
+            variant="primary"
+            size="lg"
+            onClick={() => onConfirmSafe()}
+            className="w-full justify-center text-title-md font-semibold"
+          >
+            <CheckCircle2 className="w-5 h-5 mr-2" />
+            I am Safe · Dismiss Check
+          </Button>
+
+          {/* Request Assistance / Help */}
+          {onRequestHelp && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              onClick={onRequestHelp}
+              className="w-full justify-center text-label-md font-medium"
+            >
+              <HelpCircle className="w-4 h-4 mr-2" />
+              Request Assistance
+            </Button>
+          )}
+
+          {/* Immediate Emergency SOS */}
+          {onManualSOS && (
+            <Button
+              type="button"
+              variant="danger"
+              size="md"
+              onClick={onManualSOS}
+              className="w-full justify-center text-label-md font-medium"
+            >
+              <Radio className="w-4 h-4 mr-2" />
+              Immediate SOS Trigger
+            </Button>
+          )}
+        </div>
 
         {/* PIN Entry Toggle */}
         {!showPinInput ? (
@@ -125,7 +180,7 @@ export function DiscreetSafetyCheckModal({
           <div className="flex flex-col gap-2 p-3 rounded-md bg-light-surface-container-low border border-light-outline-variant">
             <label className="font-body text-label-sm text-light-on-surface-variant flex items-center gap-1">
               <Lock className="w-3.5 h-3.5" />
-              Safety PIN (Default Safe: 1234, Duress: 9999)
+              Safety PIN (Safe: Any / Duress: 9999)
             </label>
             <div className="flex gap-2">
               <input
@@ -154,8 +209,8 @@ export function DiscreetSafetyCheckModal({
             <span>Discreetly Signal Distress (Duress)</span>
           </button>
 
-          <span className="font-body text-[11px] text-light-on-surface-variant">
-            Silent protocol
+          <span className="font-body text-[11px] text-light-on-surface-variant italic">
+            Non-response is not treated as danger
           </span>
         </div>
       </div>

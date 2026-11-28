@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Compass,
   Crosshair,
-  ExternalLink,
   MapPin,
   Navigation,
   RefreshCw,
@@ -13,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { SafetyMap } from '@/components/map/SafetyMap';
 import type { LocationTelemetry, PermissionStatusState } from '@/types/hershield';
 
 interface LocationMapCardProps {
@@ -32,67 +32,9 @@ export function LocationMapCard({
   onRefreshLocation,
   onRequestPermission,
 }: LocationMapCardProps) {
-  const [useGoogleMaps, setUseGoogleMaps] = useState<boolean>(false);
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  const googleMapRef = useRef<any>(null);
-  const markerRef = useRef<any>(null);
+  const [mapZoom, setMapZoom] = useState<number>(16);
 
-  const googleApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '';
-  const hasValidGoogleKey =
-    googleApiKey.length > 0 &&
-    googleApiKey !== 'YOUR_GOOGLE_MAPS_API_KEY_HERE' &&
-    !googleApiKey.includes('PLACEHOLDER');
-
-  // Attempt Google Maps initialization if valid key exists
-  useEffect(() => {
-    if (!hasValidGoogleKey || !location || !mapContainerRef.current) return;
-
-    if (!(window as any).google?.maps) {
-      const script = document.createElement('script');
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${googleApiKey || ''}`;
-      script.async = true;
-      script.defer = true;
-      script.onload = () => initGoogleMap();
-      document.head.appendChild(script);
-    } else {
-      initGoogleMap();
-    }
-
-    function initGoogleMap() {
-      if (!mapContainerRef.current || !(window as any).google?.maps) return;
-      const center = { lat: location!.latitude, lng: location!.longitude };
-
-      if (!googleMapRef.current) {
-        googleMapRef.current = new (window as any).google.maps.Map(
-          mapContainerRef.current,
-          {
-            center,
-            zoom: 16,
-            disableDefaultUI: true,
-            zoomControl: true,
-            styles: [
-              {
-                featureType: 'poi',
-                elementType: 'labels',
-                stylers: [{ visibility: 'off' }],
-              },
-            ],
-          }
-        );
-        markerRef.current = new (window as any).google.maps.Marker({
-          position: center,
-          map: googleMapRef.current,
-          title: 'Your Location',
-        });
-        setUseGoogleMaps(true);
-      } else {
-        googleMapRef.current.panTo(center);
-        markerRef.current?.setPosition(center);
-      }
-    }
-  }, [location, hasValidGoogleKey, googleApiKey]);
-
-  // Fallback radar / vector map view coordinates
+  // Telemetry formatting
   const lat = location?.latitude ?? 28.6139;
   const lng = location?.longitude ?? 77.2090;
   const accuracy = Math.round(location?.accuracy ?? 15);
@@ -101,6 +43,7 @@ export function LocationMapCard({
 
   return (
     <Card variant="outlined" className="p-gutter-lg flex flex-col gap-gutter-md">
+      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-gutter-sm">
           <span className="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center">
@@ -111,22 +54,24 @@ export function LocationMapCard({
               Live Location & Geo-Safety
             </h3>
             <p className="font-body text-label-sm text-light-on-surface-variant">
-              Browser Geolocation & Google Maps API
+              Browser Geolocation & OpenStreetMap (OSM)
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onRefreshLocation}
-            title="Refresh GPS Coordinates"
-          >
-            <RefreshCw className="w-3.5 h-3.5 mr-1" />
-            <span className="text-label-sm">Ping</span>
-          </Button>
+          {permissionState === 'granted' && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onRefreshLocation}
+              title="Ping GPS Coordinates"
+            >
+              <RefreshCw className="w-3.5 h-3.5 mr-1" />
+              <span className="text-label-sm">Ping</span>
+            </Button>
+          )}
 
           <span
             className={`inline-flex items-center px-2 py-0.5 rounded-full text-label-sm font-mono ${
@@ -145,7 +90,7 @@ export function LocationMapCard({
         </div>
       </div>
 
-      {/* Permission Denied / Warning State */}
+      {/* Permission Denied / Blocked State */}
       {permissionState === 'denied' && (
         <div className="rounded-md bg-danger-tint border border-danger/20 p-gutter-md flex items-start gap-gutter-sm">
           <ShieldAlert className="w-5 h-5 text-danger shrink-0 mt-0.5" />
@@ -166,80 +111,60 @@ export function LocationMapCard({
         </div>
       )}
 
-      {/* Map Display Viewport */}
-      <div className="relative w-full h-56 rounded-md overflow-hidden bg-light-surface-container-low border border-light-outline-variant flex items-center justify-center">
-        {useGoogleMaps && hasValidGoogleKey ? (
-          <div ref={mapContainerRef} className="w-full h-full" />
-        ) : (
-          /* High-Definition Interactive Vector Radar / Grid Map Fallback */
-          <div className="relative w-full h-full bg-[#f9fafb] flex items-center justify-center overflow-hidden select-none">
-            {/* Grid Pattern */}
-            <svg
-              className="absolute inset-0 w-full h-full opacity-40"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <defs>
-                <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-                  <path
-                    d="M 32 0 L 0 0 0 32"
-                    fill="none"
-                    stroke="#D4D4D4"
-                    strokeWidth="0.75"
-                  />
-                </pattern>
-              </defs>
-              <rect width="100%" height="100%" fill="url(#grid)" />
-            </svg>
-
-            {/* Simulated Road / Path lines */}
-            <svg className="absolute inset-0 w-full h-full" xmlns="http://www.w3.org/2000/svg">
-              <path
-                d="M -20 180 Q 150 140 280 120 T 520 80"
-                fill="none"
-                stroke="#E5E7EB"
-                strokeWidth="12"
-              />
-              <path
-                d="M 280 -20 Q 280 120 320 240"
-                fill="none"
-                stroke="#E5E7EB"
-                strokeWidth="10"
-              />
-              {/* Breadcrumb Trail */}
-              {trail.length > 1 && (
-                <polyline
-                  points="180,140 230,130 280,120"
-                  fill="none"
-                  stroke="#8BAF65"
-                  strokeWidth="3"
-                  strokeDasharray="4 2"
-                />
-              )}
-            </svg>
-
-            {/* Radar Sweep Effect */}
-            <div className="absolute w-44 h-44 rounded-full border border-natural-green/30 animate-ping opacity-25" />
-            <div className="absolute w-28 h-28 rounded-full border border-natural-green/40" />
-
-            {/* User Marker Beacon */}
-            <div className="relative z-10 flex flex-col items-center">
-              <div className="relative flex items-center justify-center">
-                <span className="absolute w-8 h-8 rounded-full bg-pineapple-yellow/40 animate-ping" />
-                <span className="w-5 h-5 rounded-full bg-pineapple-yellow border-2 border-light-on-primary shadow-sm flex items-center justify-center">
-                  <Crosshair className="w-3 h-3 text-light-on-primary" />
-                </span>
-              </div>
-              <span className="mt-1.5 px-2 py-0.5 rounded-sm bg-light-on-surface text-light-surface font-mono text-[11px] shadow-sm">
-                YOU ({accuracy}m radius)
+      {/* Permission Prompt State (User has not yet granted consent) */}
+      {permissionState === 'prompt' && !isTracking && (
+        <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant p-gutter-md flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
+          <div className="flex items-center gap-gutter-sm">
+            <Navigation className="w-5 h-5 text-pineapple-yellow shrink-0" />
+            <div className="flex flex-col">
+              <span className="font-title text-label-md font-semibold text-light-on-surface">
+                Location Consent Required
+              </span>
+              <span className="font-body text-label-sm text-light-on-surface-variant">
+                Enable live GPS tracking to allow real-time location sharing during safety mode.
               </span>
             </div>
-
-            {/* Google Maps Notice Badge */}
-            <div className="absolute bottom-2 right-2 px-2 py-1 rounded bg-white/90 backdrop-blur-sm border border-light-outline-variant text-[11px] font-mono text-light-on-surface-variant flex items-center gap-1">
-              <span>Google Maps API Ready</span>
-            </div>
           </div>
-        )}
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={onRequestPermission}
+            className="shrink-0"
+          >
+            Enable Location
+          </Button>
+        </div>
+      )}
+
+      {/* Interactive OpenStreetMap Viewport */}
+      <div className="relative w-full h-64 sm:h-72 rounded-md overflow-hidden bg-light-surface-container-low border border-light-outline-variant">
+        <SafetyMap
+          location={location}
+          trail={trail}
+          zoom={mapZoom}
+          className="w-full h-full"
+        />
+
+        {/* Map Control Overlay */}
+        <div className="absolute top-2 right-2 z-[1000] flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={() => setMapZoom((prev) => Math.min(prev + 1, 19))}
+            title="Zoom In"
+            className="w-8 h-8 rounded bg-white/90 backdrop-blur-sm border border-light-outline-variant text-light-on-surface font-bold text-sm shadow-sm flex items-center justify-center hover:bg-white cursor-pointer"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={() => setMapZoom((prev) => Math.max(prev - 1, 10))}
+            title="Zoom Out"
+            className="w-8 h-8 rounded bg-white/90 backdrop-blur-sm border border-light-outline-variant text-light-on-surface font-bold text-sm shadow-sm flex items-center justify-center hover:bg-white cursor-pointer"
+          >
+            -
+          </button>
+        </div>
       </div>
 
       {/* Coordinates and Telemetry Strip */}
@@ -276,6 +201,25 @@ export function LocationMapCard({
             ±{accuracy}m
           </span>
         </div>
+      </div>
+
+      {/* Location Footer: Timestamp & External OpenStreetMap Link */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] font-body text-light-on-surface-variant pt-1 border-t border-light-outline-variant">
+        <span>
+          Latest GPS fix:{' '}
+          <span className="font-mono text-light-on-surface">
+            {location?.timestamp ? new Date(location.timestamp).toLocaleTimeString() : 'Awaiting fix'}
+          </span>{' '}
+          (Sharing: {isTracking ? 'Active' : 'Standby'})
+        </span>
+        <a
+          href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-pineapple-yellow font-medium hover:underline inline-flex items-center gap-1 self-start sm:self-auto"
+        >
+          View on OpenStreetMap ↗
+        </a>
       </div>
     </Card>
   );

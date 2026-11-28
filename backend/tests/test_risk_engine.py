@@ -138,3 +138,71 @@ def test_non_response_policy(fresh_engine):
     policy2 = fresh_engine.register_missed_safety_check("session_test")
     assert policy2["dispatch_emergency"] is False
     assert policy2["action"] == "NOTIFY_CONTACTS_INFORMATIONAL"
+
+
+def test_duplicate_chunk_prevention(fresh_engine):
+    """Submitting the same chunk ID repeatedly does not escalate consecutive chunk counts."""
+    d2_payload = {
+        "contract_version": "1.0",
+        "session_id": "session_dup_test",
+        "chunk_id": "chunk_dup_001",
+        "chunk_index": 1,
+        "processing_status": "partial",
+        "acoustic_analysis": {
+            "status": "completed",
+            "acoustic_distress_score": 0.80,
+            "classification_label": "distress",
+        },
+    }
+    evidence = VoiceEvidencePayload(**d2_payload)
+    req = RiskEvaluationRequest(session_id="session_dup_test", voice_evidence=evidence)
+
+    # First evaluation
+    res1 = fresh_engine.evaluate(req)
+    assert res1.risk_level == "HIGH"
+    assert res1.breakdown.consecutive_high_chunks == 1
+    assert "DUPLICATE_CHUNK_SUPPRESSED" not in res1.reason_codes
+
+    # Duplicate evaluation of identical chunk
+    res2 = fresh_engine.evaluate(req)
+    assert res2.breakdown.consecutive_high_chunks == 1
+    assert "DUPLICATE_CHUNK_SUPPRESSED" in res2.reason_codes
+
+
+def test_acoustic_only_evidence_quality(fresh_engine):
+    """When STT is failed and text is skipped, evidence_quality is marked ACOUSTIC_ONLY."""
+    d2_payload = {
+        "contract_version": "1.0",
+        "session_id": "session_acoustic_only",
+        "chunk_id": "chunk_ac_001",
+        "processing_status": "partial",
+        "transcription": {"status": "failed"},
+        "text_analysis": {"status": "skipped"},
+        "acoustic_analysis": {
+            "status": "completed",
+            "acoustic_distress_score": 0.70,
+            "classification_label": "distress",
+            "confidence": 0.85,
+        },
+    }
+    evidence = VoiceEvidencePayload(**d2_payload)
+    req = RiskEvaluationRequest(session_id="session_acoustic_only", voice_evidence=evidence)
+    res = fresh_engine.evaluate(req)
+
+    assert res.evidence_quality == "ACOUSTIC_ONLY"
+    assert "ACOUSTIC_DISTRESS_ELEVATED" in res.reason_codes
+    assert res.decision_timestamp is not None
+
+
+def test_multiple_signal_support_reason_code(fresh_engine):
+    """When both acoustic and text distress signals co-occur, MULTIPLE_SIGNAL_SUPPORT is returned."""
+    req = RiskEvaluationRequest(
+        session_id="session_multi_sig",
+        acoustic_stress_score=0.72,
+        nlp_distress_score=0.68,
+    )
+    res = fresh_engine.evaluate(req)
+    assert "MULTIPLE_SIGNAL_SUPPORT" in res.reason_codes
+    assert res.risk_level in ("MEDIUM", "HIGH")
+    assert res.evidence_quality == "FULL"
+

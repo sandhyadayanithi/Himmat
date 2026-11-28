@@ -47,10 +47,10 @@ export function TrustedContactsDashboard({
           </span>
           <div>
             <h3 className="font-title text-title-md text-light-on-surface">
-              Trusted Contacts & FCM Delivery
+              Trusted Contacts & Appwrite Push / Bird SMS
             </h3>
             <p className="font-body text-label-sm text-light-on-surface-variant">
-              Automated multi-channel push & emergency notification status
+              Multi-channel emergency alerts via Appwrite Push & Bird SMS
             </p>
           </div>
         </div>
@@ -95,10 +95,10 @@ export function TrustedContactsDashboard({
 
               {/* Status and Action */}
               <div className="flex items-center gap-3 self-end sm:self-auto">
-                {/* FCM Status Badge */}
+                {/* Delivery Status Badge */}
                 <div className="flex items-center gap-1.5 font-mono text-[12px] px-2 py-1 rounded bg-light-surface border border-light-outline-variant text-on-success-tint">
                   <Smartphone className="w-3.5 h-3.5 text-natural-green" />
-                  <span>FCM {contact.notificationStatus || 'DELIVERED'}</span>
+                  <span>SMS/PUSH {contact.notificationStatus || 'READY'}</span>
                 </div>
 
                 <Button
@@ -107,7 +107,7 @@ export function TrustedContactsDashboard({
                   size="sm"
                   disabled={isPinging}
                   onClick={() => handlePing(contact.id)}
-                  title="Test FCM notification delivery"
+                  title="Test Appwrite Push & Bird SMS delivery"
                 >
                   <Send className={`w-3.5 h-3.5 mr-1 ${isPinging ? 'animate-spin' : ''}`} />
                   <span className="text-label-sm">

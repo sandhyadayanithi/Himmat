@@ -19,7 +19,7 @@ router = APIRouter(prefix="/alerts", tags=["Emergency Alerts"])
 @router.post(
     "",
     response_model=AlertResponse,
-    summary="Trigger emergency alert and dispatch FCM notifications",
+    summary="Trigger emergency alert and dispatch Appwrite Push & Bird SMS notifications",
 )
 def create_alert(
     request: AlertCreateRequest,
@@ -47,11 +47,40 @@ def create_alert(
 )
 def get_alerts(
     session_id: Optional[str] = Query(None, description="Filter by session ID"),
+    status: Optional[str] = Query(None, description="Filter by status (TRIGGERED, DISPATCHED, DELIVERED, RESOLVED)"),
+    severity: Optional[str] = Query(None, description="Filter by severity (LOW, MEDIUM, HIGH, CRITICAL)"),
+    trigger_source: Optional[str] = Query(None, description="Filter by trigger source (MANUAL_SOS, AUTOMATIC_VOICE_RISK, etc.)"),
+    start_date: Optional[str] = Query(None, description="Filter from ISO start datetime"),
+    end_date: Optional[str] = Query(None, description="Filter until ISO end datetime"),
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
 ) -> AlertListResponse:
-    """Fetch history of emergency alerts and delivery logs."""
-    return alert_service.get_alerts(session_id=session_id, db=db, limit=limit)
+    """Fetch history of emergency alerts and delivery logs with optional filtering."""
+    parsed_start = None
+    parsed_end = None
+    if start_date:
+        try:
+            from datetime import datetime
+            parsed_start = datetime.fromisoformat(start_date)
+        except Exception:
+            pass
+    if end_date:
+        try:
+            from datetime import datetime
+            parsed_end = datetime.fromisoformat(end_date)
+        except Exception:
+            pass
+
+    return alert_service.get_alerts(
+        db=db,
+        session_id=session_id,
+        status=status,
+        severity=severity,
+        trigger_source=trigger_source,
+        start_date=parsed_start,
+        end_date=parsed_end,
+        limit=limit,
+    )
 
 
 @router.post(

@@ -1,11 +1,12 @@
 """Location tracking and breadcrumb trail service."""
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict, Any
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
+from app.config import get_settings
 from app.models.location import LocationLog
 from app.schemas.location import (
     LocationCreateRequest,
@@ -14,6 +15,7 @@ from app.schemas.location import (
 )
 
 logger = logging.getLogger("hershield.location")
+settings = get_settings()
 
 
 class LocationService:
@@ -111,6 +113,21 @@ class LocationService:
             latest=latest,
             trail=trail_responses,
         )
+
+    def cleanup_expired_logs(
+        self, db: Session, retention_days: Optional[int] = None
+    ) -> int:
+        """Remove location breadcrumbs older than the configured retention policy."""
+        days = retention_days if retention_days is not None else settings.LOCATION_RETENTION_DAYS
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        deleted = (
+            db.query(LocationLog)
+            .filter(LocationLog.recorded_at < cutoff)
+            .delete(synchronize_session=False)
+        )
+        db.commit()
+        logger.info("Purged %d expired location logs older than %d days.", deleted, days)
+        return deleted
 
 
 location_service = LocationService()

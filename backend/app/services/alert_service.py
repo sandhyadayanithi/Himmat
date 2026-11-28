@@ -18,7 +18,7 @@ from app.schemas.alert import (
     AlertListResponse,
 )
 from app.schemas.risk import SafetyCheckRespondRequest, SafetyCheckRespondResponse
-from app.services.fcm_service import fcm_service
+from app.services.notification_service import notification_service
 from app.services.location_service import location_service
 from app.services.risk_engine import risk_engine
 
@@ -143,36 +143,84 @@ class AlertService:
         db.commit()
         db.refresh(alert)
 
-        # 5. Dispatch FCM Notifications to Trusted Contacts
+        # 5. Dispatch Multi-Channel Notifications (Bird SMS & Appwrite Push) to Trusted Contacts
         self._ensure_mock_contacts(user_id, db)
         contacts = db.query(TrustedContact).filter(TrustedContact.user_id == user_id).all()
 
-        for contact in contacts:
-            fcm_result = fcm_service.send_emergency_notification(
-                target_token=contact.fcm_token or f"mock_token_{contact.id}",
-                title=f"HERShield EMERGENCY ALERT: {contact.name}, check on user!",
-                body=f"Distress detected at {latitude or 'unknown'}, {longitude or 'unknown'}. Source: {request.trigger_source}",
-                data={
-                    "alert_id": alert.id,
-                    "session_id": session_id,
-                    "severity": request.severity,
-                    "latitude": str(latitude),
-                    "longitude": str(longitude),
-                },
-            )
+        alert_data = {
+            "alert_id": alert.id,
+            "session_id": session_id,
+            "severity": request.severity,
+            "latitude": str(latitude),
+            "longitude": str(longitude),
+        }
+        title = f"HERShield EMERGENCY ALERT: Immediate attention needed for user!"
+        body = f"High distress detected at GPS {latitude or 'unknown'}, {longitude or 'unknown'}. Source: {request.trigger_source}."
 
-            notif_log = EmergencyNotificationLog(
+        for contact in contacts:
+            # A. Bird SMS to Contact's phone number
+            sms_res = notification_service.send_sms(
+                phone_number=contact.phone,
+                message=f"{title}\n{body}",
+                data=alert_data,
+            )
+            sms_log = EmergencyNotificationLog(
                 alert_id=alert.id,
                 contact_id=contact.id,
                 contact_name=contact.name,
                 contact_target=contact.phone,
-                channel="FCM",
-                status=fcm_result.get("status", "SENT"),
-                fcm_message_id=fcm_result.get("fcm_message_id"),
-                payload_json=json.dumps(fcm_result),
+                channel="BIRD_SMS",
+                status=sms_res.status,
+                provider_message_id=sms_res.provider_message_id,
+                fcm_message_id=sms_res.provider_message_id,
+                payload_json=json.dumps(sms_res.payload),
                 sent_at=now,
             )
-            db.add(notif_log)
+            db.add(sms_log)
+
+            # B. Appwrite Web Push to contact target (if configured or mock)
+            push_target = contact.push_target_id or contact.fcm_token or f"mock_target_{contact.id}"
+            push_res = notification_service.send_push(
+                target_token=push_target,
+                title=title,
+                body=body,
+                data=alert_data,
+            )
+            push_log = EmergencyNotificationLog(
+                alert_id=alert.id,
+                contact_id=contact.id,
+                contact_name=contact.name,
+                contact_target=push_target,
+                channel="APPWRITE_PUSH",
+                status=push_res.status,
+                provider_message_id=push_res.provider_message_id,
+                fcm_message_id=push_res.provider_message_id,
+                payload_json=json.dumps(push_res.payload),
+                sent_at=now,
+            )
+            db.add(push_log)
+
+            # C. Optional Bird Email (if contact has email address)
+            if contact.email and notification_service.email_provider.is_configured:
+                email_res = notification_service.send_email(
+                    email_address=contact.email,
+                    subject=title,
+                    body=body,
+                    data=alert_data,
+                )
+                email_log = EmergencyNotificationLog(
+                    alert_id=alert.id,
+                    contact_id=contact.id,
+                    contact_name=contact.name,
+                    contact_target=contact.email,
+                    channel="BIRD_EMAIL",
+                    status=email_res.status,
+                    provider_message_id=email_res.provider_message_id,
+                    fcm_message_id=email_res.provider_message_id,
+                    payload_json=json.dumps(email_res.payload),
+                    sent_at=now,
+                )
+                db.add(email_log)
 
         db.commit()
         db.refresh(alert)
@@ -180,12 +228,30 @@ class AlertService:
         return self._format_alert_response(alert)
 
     def get_alerts(
-        self, session_id: Optional[str], db: Session, limit: int = 50
+        self,
+        db: Session,
+        session_id: Optional[str] = None,
+        status: Optional[str] = None,
+        severity: Optional[str] = None,
+        trigger_source: Optional[str] = None,
+        start_date: Optional[datetime] = None,
+        end_date: Optional[datetime] = None,
+        limit: int = 50,
     ) -> AlertListResponse:
-        """Fetch alert history."""
+        """Fetch alert history with rich filtering by session, status, severity, trigger source, and date range."""
         query = db.query(AlertEvent).order_by(desc(AlertEvent.created_at))
         if session_id:
             query = query.filter(AlertEvent.session_id == session_id)
+        if status:
+            query = query.filter(AlertEvent.status == status.upper())
+        if severity:
+            query = query.filter(AlertEvent.severity == severity.upper())
+        if trigger_source:
+            query = query.filter(AlertEvent.trigger_source == trigger_source.upper())
+        if start_date:
+            query = query.filter(AlertEvent.created_at >= start_date)
+        if end_date:
+            query = query.filter(AlertEvent.created_at <= end_date)
 
         alerts = query.limit(limit).all()
         return AlertListResponse(
@@ -210,8 +276,8 @@ class AlertService:
 
         # Notify contacts of cancellation/resolution
         for notif in alert.notifications:
-            fcm_service.send_emergency_notification(
-                target_token=f"mock_token_{notif.contact_id}",
+            notification_service.send_push(
+                target_token=notif.contact_target or f"mock_target_{notif.contact_id}",
                 title="HERShield Update: Alert Resolved",
                 body=f"Safety confirmed by user. Emergency alert {alert.id} has been marked safe.",
                 data={"alert_id": alert.id, "status": "RESOLVED"},
@@ -296,6 +362,7 @@ class AlertService:
         notifs = []
         if alert.notifications:
             for n in alert.notifications:
+                msg_id = getattr(n, "provider_message_id", None) or n.fcm_message_id
                 notifs.append(
                     NotificationLogItem(
                         id=n.id,
@@ -304,7 +371,8 @@ class AlertService:
                         contact_target=n.contact_target,
                         channel=n.channel,
                         status=n.status,
-                        fcm_message_id=n.fcm_message_id,
+                        provider_message_id=msg_id,
+                        fcm_message_id=msg_id,
                         sent_at=n.sent_at.isoformat() if n.sent_at else None,
                     )
                 )

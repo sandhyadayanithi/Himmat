@@ -184,11 +184,21 @@ class RiskEngine:
 
         composite_score = round(min(max(composite_score, 0.0), 1.0), 4)
 
-        # Record this chunk into session history
+        # Duplicate chunk prevention: avoid re-accumulating duplicate chunks in temporal history
         chunk_id = evidence.chunk_id if evidence else None
-        self._session_history[session_id].append(
-            ChunkRecord(chunk_id=chunk_id, score=composite_score, timestamp=now)
-        )
+        is_duplicate = False
+        if chunk_id and any(c.chunk_id == chunk_id for c in self._session_history[session_id]):
+            is_duplicate = True
+            logger.info(
+                "Duplicate chunk '%s' detected for session %s. Skipping re-accumulation.",
+                chunk_id,
+                session_id,
+            )
+
+        if not is_duplicate:
+            self._session_history[session_id].append(
+                ChunkRecord(chunk_id=chunk_id, score=composite_score, timestamp=now)
+            )
 
         # Temporal Confirmation Logic
         consecutive_high_chunks = 0
@@ -222,6 +232,53 @@ class RiskEngine:
                 # Graduated escalation: First high chunk requires temporal confirmation
                 recommended_action = "SAFETY_CHECK"
                 escalation_state = "TEMPORAL_CONFIRMATION_PENDING"
+
+        # Derive machine-readable reason codes
+        reason_codes: List[str] = []
+        if composite_score < self.threshold_low:
+            reason_codes.append("BASELINE_AMBIENT")
+        if acoustic_score is not None and acoustic_score >= 0.65:
+            reason_codes.append("ACOUSTIC_DISTRESS_ELEVATED")
+        if text_score is not None and text_score >= 0.60:
+            reason_codes.append("TEXT_DISTRESS_DETECTED")
+        if acoustic_score is not None and text_score is not None and acoustic_score >= 0.50 and text_score >= 0.50:
+            reason_codes.append("MULTIPLE_SIGNAL_SUPPORT")
+        if "high_rms_energy_screaming" in all_signals:
+            reason_codes.append("HIGH_RMS_SCREAMING")
+        if "voice_tremor_crying" in all_signals:
+            reason_codes.append("VOICE_TREMOR_CRYING")
+        if "high_pitch_variability" in all_signals:
+            reason_codes.append("HIGH_PITCH_VARIABILITY")
+        if critical_override:
+            reason_codes.append("CRITICAL_OVERRIDE")
+        if temporal_confirmation_met:
+            reason_codes.append("TEMPORAL_CONFIRMATION_MET")
+        elif consecutive_high_chunks == 1 and composite_score >= self.threshold_high:
+            reason_codes.append("TEMPORAL_CONFIRMATION_PENDING")
+        if is_duplicate:
+            reason_codes.append("DUPLICATE_CHUNK_SUPPRESSED")
+
+        # Determine evidence quality indicator
+        if evidence:
+            stt_failed = bool(evidence.transcription and evidence.transcription.status == "failed")
+            nlp_skipped = bool(evidence.text_analysis and evidence.text_analysis.status == "skipped")
+            acoustic_ok = bool(evidence.acoustic_analysis and evidence.acoustic_analysis.status in ("completed", "partial"))
+            if acoustic_ok and (stt_failed or nlp_skipped):
+                evidence_quality = "ACOUSTIC_ONLY"
+            elif evidence.processing_status == "partial" or (evidence.analysis_confidence and evidence.analysis_confidence < 0.70):
+                evidence_quality = "PARTIAL"
+            elif acoustic_ok and evidence.text_analysis and evidence.text_analysis.status == "completed":
+                evidence_quality = "FULL"
+            else:
+                evidence_quality = "PARTIAL"
+        elif acoustic_score is not None and text_score is not None:
+            evidence_quality = "FULL"
+        elif acoustic_score is not None:
+            evidence_quality = "ACOUSTIC_ONLY"
+        elif text_score is not None:
+            evidence_quality = "TEXT_ONLY"
+        else:
+            evidence_quality = "UNKNOWN"
 
         breakdown = RiskScoreBreakdown(
             acoustic_component=acoustic_score,
@@ -260,6 +317,9 @@ class RiskEngine:
             risk_level=risk_level,
             risk_score=composite_score,
             recommended_action=recommended_action,
+            reason_codes=reason_codes,
+            evidence_quality=evidence_quality,
+            decision_timestamp=now.isoformat(),
             breakdown=breakdown,
             escalation_state=escalation_state,
             evaluated_at=now.isoformat(),

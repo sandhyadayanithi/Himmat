@@ -29,6 +29,7 @@ import {
 } from '@/lib/auth-storage';
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient, type ApiContact } from '@/lib/api-client';
+import { pushNotificationService } from '@/lib/push-notification-service';
 import {
   clearPersistedSession,
   loadPersistedSession,
@@ -93,7 +94,7 @@ export default function DashboardPage() {
     timestamp: new Date().toISOString(),
   });
   const [trail, setTrail] = useState<LocationTelemetry[]>([]);
-  const [locationPermission, setLocationPermission] = useState<PermissionStatusState>('granted');
+  const [locationPermission, setLocationPermission] = useState<PermissionStatusState>('prompt');
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
   >('default');
@@ -129,6 +130,25 @@ export default function DashboardPage() {
       setNotificationPermission(Notification.permission);
     } else {
       setNotificationPermission('unsupported');
+    }
+
+    // Check geolocation permission state without prompt
+    if (
+      typeof navigator !== 'undefined' &&
+      'permissions' in navigator &&
+      navigator.permissions?.query
+    ) {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((status) => {
+          setLocationPermission(status.state as PermissionStatusState);
+          status.onchange = () => setLocationPermission(status.state as PermissionStatusState);
+        })
+        .catch(() => {
+          setLocationPermission('prompt');
+        });
+    } else {
+      setLocationPermission('prompt');
     }
 
     loadPersistedSession()
@@ -315,15 +335,20 @@ export default function DashboardPage() {
     }
   }, []);
 
-  // Request notifications
+  // Request Appwrite push notifications via abstraction
   const handleRequestNotification = async () => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      try {
-        const res = await Notification.requestPermission();
-        setNotificationPermission(res);
-      } catch (e) {
-        console.error(e);
+    try {
+      const state = await pushNotificationService.requestPermission();
+      if (state === 'granted') {
+        setNotificationPermission('granted');
+        await pushNotificationService.registerSubscription(user?.id);
+      } else if (state === 'denied') {
+        setNotificationPermission('denied');
+      } else {
+        setNotificationPermission('default');
       }
+    } catch (e) {
+      console.error('Failed to request notification permission:', e);
     }
   };
 
@@ -676,6 +701,14 @@ export default function DashboardPage() {
         timeoutSeconds={45}
         onConfirmSafe={handleConfirmSafe}
         onTriggerDuress={handleTriggerDuress}
+        onRequestHelp={() => {
+          setIsSafetyCheckOpen(false);
+          handleTriggerEmergency('SAFETY_CHECK_TIMEOUT', 'User requested assistance during safety check');
+        }}
+        onManualSOS={() => {
+          setIsSafetyCheckOpen(false);
+          handleTriggerEmergency('MANUAL_SOS', 'Direct manual SOS triggered from safety check-in');
+        }}
         onTimeout={handleSafetyCheckTimeout}
       />
     </div>

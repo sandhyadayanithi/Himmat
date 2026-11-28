@@ -47,8 +47,10 @@ export interface EmergencyContact {
   name: string;
   relationship: string;
   phone: string;
+  email?: string;
   initials: string;
   avatarTone: 'primary' | 'secondary' | 'neutral';
+  push_target_id?: string;
   fcmToken?: string;
   notificationStatus?: 'PENDING' | 'SENT' | 'DELIVERED' | 'ACKNOWLEDGED';
   lastPingAt?: string;
@@ -81,6 +83,9 @@ export interface RiskEvaluationResult {
   risk_level: RiskLevel;
   risk_score: number;
   recommended_action: RecommendedAction;
+  reason_codes?: string[];
+  evidence_quality?: string;
+  decision_timestamp?: string;
   breakdown?: RiskBreakdown;
   escalation_state?: string;
   evaluated_at?: string;
@@ -107,8 +112,9 @@ export interface AlertNotificationItem {
   contact_id: string;
   contact_name: string;
   contact_target: string;
-  channel: string;
-  status: 'PENDING' | 'SENT' | 'DELIVERED' | 'FAILED';
+  channel: 'APPWRITE_PUSH' | 'BIRD_SMS' | 'BIRD_EMAIL' | 'FCM' | string;
+  status: 'PENDING' | 'SENT' | 'DELIVERED' | 'FAILED' | 'MOCK_SENT';
+  provider_message_id?: string | null;
   fcm_message_id?: string | null;
   sent_at?: string | null;
 }

@@ -16,6 +16,8 @@ class TrustedContact(Base):
     name = Column(String(128), nullable=False)
     phone = Column(String(32), nullable=False)
     relationship = Column(String(64), nullable=False)
+    email = Column(String(255), nullable=True)
+    push_target_id = Column(String(255), nullable=True)
     fcm_token = Column(String(255), nullable=True)
     is_primary = Column(Boolean, default=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
@@ -27,7 +29,9 @@ class TrustedContact(Base):
             "name": self.name,
             "phone": self.phone,
             "relationship": self.relationship,
-            "fcm_token": self.fcm_token,
+            "email": self.email,
+            "push_target_id": self.push_target_id,
+            "fcm_token": self.push_target_id or self.fcm_token,
             "is_primary": self.is_primary,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }

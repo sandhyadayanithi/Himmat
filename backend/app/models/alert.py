@@ -56,7 +56,7 @@ class AlertEvent(Base):
 
 
 class EmergencyNotificationLog(Base):
-    """Notification dispatch log per contact/channel (e.g. FCM push)."""
+    """Notification dispatch log per contact/channel (e.g. Appwrite push, Bird SMS, Bird Email)."""
 
     __tablename__ = "emergency_notification_logs"
 
@@ -64,9 +64,10 @@ class EmergencyNotificationLog(Base):
     alert_id = Column(String(36), ForeignKey("alert_events.id", ondelete="CASCADE"), nullable=False)
     contact_id = Column(String(64), nullable=False)
     contact_name = Column(String(128), nullable=False)
-    contact_target = Column(String(255), nullable=False)  # Phone number, FCM token or email
-    channel = Column(String(16), default="FCM", nullable=False)  # FCM, SMS, WHATSAPP
-    status = Column(String(16), default="PENDING", nullable=False)  # PENDING, SENT, DELIVERED, FAILED
+    contact_target = Column(String(255), nullable=False)  # Phone number, push target ID, or email
+    channel = Column(String(32), default="APPWRITE_PUSH", nullable=False)  # APPWRITE_PUSH, BIRD_SMS, BIRD_EMAIL
+    status = Column(String(16), default="PENDING", nullable=False)  # PENDING, SENT, DELIVERED, FAILED, MOCK_SENT
+    provider_message_id = Column(String(128), nullable=True)
     fcm_message_id = Column(String(128), nullable=True)
     payload_json = Column(Text, nullable=True)
     error_message = Column(Text, nullable=True)
@@ -82,6 +83,7 @@ class EmergencyNotificationLog(Base):
             except Exception:
                 payload = self.payload_json
 
+        msg_id = self.provider_message_id or self.fcm_message_id
         return {
             "id": self.id,
             "alert_id": self.alert_id,
@@ -90,7 +92,8 @@ class EmergencyNotificationLog(Base):
             "contact_target": self.contact_target,
             "channel": self.channel,
             "status": self.status,
-            "fcm_message_id": self.fcm_message_id,
+            "provider_message_id": msg_id,
+            "fcm_message_id": msg_id,
             "payload": payload,
             "error_message": self.error_message,
             "sent_at": self.sent_at.isoformat() if self.sent_at else None,

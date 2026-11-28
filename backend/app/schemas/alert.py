@@ -29,6 +29,7 @@ class NotificationLogItem(BaseModel):
     contact_target: str
     channel: str
     status: str
+    provider_message_id: Optional[str] = None
     fcm_message_id: Optional[str] = None
     sent_at: Optional[str] = None
 

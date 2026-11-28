@@ -44,7 +44,7 @@ export function EmergencyAlertStatusCard({
                 Emergency Alert Protocol
               </h3>
               <p className="font-body text-label-sm text-light-on-surface-variant">
-                Instant SOS and FCM push dispatch
+                Instant SOS, Appwrite Push & Bird SMS dispatch
               </p>
             </div>
           </div>
@@ -154,13 +154,13 @@ export function EmergencyAlertStatusCard({
             </span>
           </div>
 
-          {/* Step 3: FCM Push Sent */}
+          {/* Step 3: Push & SMS Dispatched */}
           <div className="flex items-center gap-2 text-light-on-surface">
             <span className="w-4 h-4 rounded-full border-2 border-danger bg-danger/20 flex items-center justify-center shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-danger" />
             </span>
             <span>
-              FCM Push Notifications dispatched to {activeAlert.notifications.length || 2} trusted contacts
+              Appwrite Push & Bird SMS dispatched to {activeAlert.notifications.length || 2} trusted contacts
             </span>
           </div>
         </div>

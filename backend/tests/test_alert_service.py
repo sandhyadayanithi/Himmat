@@ -102,3 +102,56 @@ def test_safety_check_duress_escalates(client):
     assert data["action_taken"] == "EMERGENCY_DISPATCHED"
     assert data["escalated_to_alert"] is True
     assert data["alert_id"] is not None
+
+
+def test_safety_check_safe_response(client):
+    """User confirming safe resolves safety check without dispatching emergency."""
+    resp = client.post(
+        "/api/v1/risk/safety-check/respond",
+        json={"session_id": "session_safe_test", "response": "SAFE", "pin": "1234"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "RESOLVED"
+    assert data["action_taken"] == "SAFETY_CONFIRMED"
+    assert data["escalated_to_alert"] is False
+
+
+def test_safety_check_timeout_non_response_policy(client):
+    """Non-response alone records missed check and does not trigger direct emergency dispatch."""
+    resp = client.post(
+        "/api/v1/risk/safety-check/respond",
+        json={"session_id": "session_timeout_test", "response": "TIMEOUT"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "CHECK_MISSED_LEVEL_1"
+    assert data["action_taken"] == "ELEVATE_SAMPLING_RATE"
+    assert data["escalated_to_alert"] is False
+
+
+def test_get_alerts_filtering(client):
+    """Filter alerts by status and severity."""
+    # Create two distinct alerts
+    client.post(
+        "/api/v1/alerts",
+        json={"session_id": "session_filter_1", "severity": "HIGH", "trigger_source": "MANUAL_SOS"},
+    )
+    client.post(
+        "/api/v1/alerts",
+        json={"session_id": "session_filter_2", "severity": "CRITICAL", "trigger_source": "MANUAL_SOS"},
+    )
+
+    # Filter by severity
+    resp_crit = client.get("/api/v1/alerts?severity=CRITICAL")
+    assert resp_crit.status_code == 200
+    data_crit = resp_crit.json()
+    assert all(a["severity"] == "CRITICAL" for a in data_crit["alerts"])
+
+    # Filter by session_id
+    resp_sess = client.get("/api/v1/alerts?session_id=session_filter_1")
+    assert resp_sess.status_code == 200
+    data_sess = resp_sess.json()
+    assert len(data_sess["alerts"]) >= 1
+    assert data_sess["alerts"][0]["session_id"] == "session_filter_1"
+

@@ -32,6 +32,9 @@ class RiskEvaluationResponse(BaseModel):
     risk_level: str = Field(..., description="LOW, MEDIUM, or HIGH")
     risk_score: float = Field(..., ge=0.0, le=1.0, description="Composite score between 0.0 and 1.0")
     recommended_action: str = Field(..., description="MONITOR, SAFETY_CHECK, or EMERGENCY_ALERT")
+    reason_codes: List[str] = Field(default_factory=list, description="Machine-readable evidence reason codes")
+    evidence_quality: str = Field(default="FULL", description="FULL, PARTIAL, ACOUSTIC_ONLY, TEXT_ONLY, or LOW_CONFIDENCE")
+    decision_timestamp: Optional[str] = Field(None, description="ISO-8601 timestamp of risk evaluation")
 
     # Optional metadata enrichments
     breakdown: Optional[RiskScoreBreakdown] = None
@@ -45,6 +48,12 @@ class RiskEvaluationResponse(BaseModel):
                 "risk_level": "MEDIUM",
                 "risk_score": 0.65,
                 "recommended_action": "SAFETY_CHECK",
+                "reason_codes": [
+                    "ACOUSTIC_DISTRESS_ELEVATED",
+                    "MULTIPLE_SIGNAL_SUPPORT"
+                ],
+                "evidence_quality": "PARTIAL",
+                "decision_timestamp": "2026-11-28T12:00:10Z",
             }
         }
     }
