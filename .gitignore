@@ -31,3 +31,13 @@ yarn-debug.log*
 yarn-error.log*
 .DS_Store
 Thumbs.db
+
+firebase_service_account.json
+
+# Local SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+
+# TypeScript build cache
+*.tsbuildinfo

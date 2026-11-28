@@ -5,7 +5,14 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 from app.config import get_settings
 from app.database import Base
-from app.modules.safety_session import models  # noqa: F401
+from app.modules.safety_session import models as session_models  # noqa: F401
+from app.models import (  # noqa: F401
+    LocationLog,
+    RiskEvaluationLog,
+    AlertEvent,
+    EmergencyNotificationLog,
+    TrustedContact,
+)
 
 config = context.config
 if config.config_file_name is not None:
