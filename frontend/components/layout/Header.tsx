@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { LogOut, Menu, X } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Sidebar } from '@/components/layout/Sidebar';
@@ -10,53 +11,55 @@ import type { UserProfile } from '@/types/hershield';
 interface HeaderProps {
   user: UserProfile;
   onLogout: () => void;
-  onComingSoon: (featureName: string) => void;
 }
 
-export function Header({ user, onLogout, onComingSoon }: HeaderProps) {
+const NAV_ITEMS = [
+  { href: '/dashboard', label: 'Dashboard' },
+  { href: '/contacts', label: 'Emergency Contacts' },
+  { href: '/profile', label: 'Profile' },
+];
+
+export function Header({ user, onLogout }: HeaderProps) {
+  const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant">
       <div className="max-w-6xl mx-auto px-gutter-md sm:px-gutter-lg h-16 flex items-center justify-between gap-gutter-md">
-        <Link href="/dashboard" className="shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-on-surface rounded-md">
+        <Link
+          href="/dashboard"
+          className="shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-on-surface rounded-md"
+        >
           <BrandLogo size="sm" />
         </Link>
 
         {/* Desktop Navigation */}
         <nav className="hidden md:flex items-center gap-gutter-xs" aria-label="Primary navigation">
-          <Link
-            href="/dashboard"
-            aria-current="page"
-            className="px-3.5 py-2 rounded-md bg-light-primary-container text-light-on-primary-container font-body text-label-lg"
-          >
-            Dashboard
-          </Link>
-          <button
-            type="button"
-            onClick={() => onComingSoon('Emergency Contacts')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change cursor-pointer"
-          >
-            <span>Emergency Contacts</span>
-            <span className="px-1.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-body text-label-sm">
-              Soon
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onComingSoon('Profile')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change cursor-pointer"
-          >
-            <span>Profile</span>
-            <span className="px-1.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-body text-label-sm">
-              Soon
-            </span>
-          </button>
+          {NAV_ITEMS.map((item) => {
+            const isActive = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={isActive ? 'page' : undefined}
+                className={`px-3.5 py-2 rounded-md font-body transition-colors duration-state-change ease-state-change ${
+                  isActive
+                    ? 'bg-light-primary-container text-light-on-primary-container text-label-lg'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low text-label-md'
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
 
         {/* User Avatar, Name & Logout */}
         <div className="flex items-center gap-gutter-sm sm:gap-gutter-md">
-          <div className="flex items-center gap-gutter-sm">
+          <Link
+            href="/profile"
+            className="flex items-center gap-gutter-sm rounded-md px-1.5 py-1 hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change"
+          >
             <div
               className="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-body text-label-sm border border-light-outline-variant"
               aria-hidden="true"
@@ -66,7 +69,7 @@ export function Header({ user, onLogout, onComingSoon }: HeaderProps) {
             <span className="hidden sm:inline font-body text-label-md text-light-on-surface">
               {user.name}
             </span>
-          </div>
+          </Link>
 
           <button
             type="button"
@@ -98,10 +101,6 @@ export function Header({ user, onLogout, onComingSoon }: HeaderProps) {
       {mobileMenuOpen && (
         <Sidebar
           onClose={() => setMobileMenuOpen(false)}
-          onComingSoon={(feature) => {
-            onComingSoon(feature);
-            setMobileMenuOpen(false);
-          }}
           onLogout={() => {
             setMobileMenuOpen(false);
             onLogout();

@@ -5,4 +5,7 @@ pydantic-settings
 python-dotenv
 sqlalchemy
 psycopg[binary]
+alembic
 firebase-admin
+pytest
+httpx

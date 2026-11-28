@@ -1,13 +1,13 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { Card } from '@/components/ui/Card';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import type { EmergencyContact } from '@/types/hershield';
 
 interface EmergencyContactsProps {
   contacts: EmergencyContact[];
-  onManageContacts: () => void;
 }
 
 const AVATAR_CLASSES: Record<EmergencyContact['avatarTone'], string> = {
@@ -16,10 +16,7 @@ const AVATAR_CLASSES: Record<EmergencyContact['avatarTone'], string> = {
   neutral: 'bg-light-surface-container text-light-on-surface',
 };
 
-export function EmergencyContacts({
-  contacts,
-  onManageContacts,
-}: EmergencyContactsProps) {
+export function EmergencyContacts({ contacts }: EmergencyContactsProps) {
   return (
     <section className="lg:col-span-2" aria-labelledby="contacts-heading">
       <Card variant="outlined" className="p-gutter-lg flex flex-col gap-gutter-md">
@@ -33,13 +30,12 @@ export function EmergencyContacts({
             </h2>
             <StatusBadge variant="numeric">{contacts.length}</StatusBadge>
           </div>
-          <button
-            type="button"
-            onClick={onManageContacts}
-            className="inline-flex items-center gap-1 font-body text-label-md text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-4 shrink-0 cursor-pointer"
+          <Link
+            href="/contacts"
+            className="inline-flex items-center gap-1 font-body text-label-md text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-4 shrink-0"
           >
             Manage Contacts
-          </button>
+          </Link>
         </header>
 
         <div className="divide-y divide-light-outline-variant">

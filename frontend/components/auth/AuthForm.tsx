@@ -2,11 +2,19 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  updateProfile,
+} from 'firebase/auth';
 import { ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck, User } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { MOCK_CREDENTIALS } from '@/lib/mock-data';
 import { createUserFromAuth, saveMockSession } from '@/lib/auth-storage';
+import { getFirebaseAuth, isFirebaseConfigured } from '@/lib/firebase';
+import { apiClient } from '@/lib/api-client';
 import type { AuthMode } from '@/types/hershield';
 
 interface FeedbackState {
@@ -21,6 +29,7 @@ export function AuthForm() {
   const [email, setEmail] = useState(MOCK_CREDENTIALS.email);
   const [password, setPassword] = useState(MOCK_CREDENTIALS.password);
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
   const isSignUp = mode === 'signup';
@@ -30,7 +39,7 @@ export function AuthForm() {
     setFeedback(null);
   };
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFeedback(null);
 
@@ -50,23 +59,74 @@ export function AuthForm() {
       return;
     }
 
-    if (password.trim().length < 4) {
+    if (password.trim().length < 6) {
       setFeedback({
-        message: 'Please enter a password with at least 4 characters.',
+        message: 'Please enter a password with at least 6 characters.',
         tone: 'error',
       });
       return;
     }
 
-    const user = createUserFromAuth(email, isSignUp ? name : undefined);
-    saveMockSession(user);
-    router.push('/dashboard');
+    setIsSubmitting(true);
+    try {
+      const auth = getFirebaseAuth();
+      if (auth && isFirebaseConfigured()) {
+        if (isSignUp) {
+          const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+          await updateProfile(cred.user, { displayName: name.trim() });
+        } else {
+          await signInWithEmailAndPassword(auth, email.trim(), password);
+        }
+
+        const displayName =
+          auth.currentUser?.displayName ||
+          (isSignUp ? name.trim() : email.split('@')[0]);
+
+        // Sync user profile to FastAPI/PostgreSQL when backend is reachable
+        try {
+          await apiClient.registerUser({
+            full_name: displayName,
+            email: email.trim(),
+          });
+        } catch {
+          // Backend may be offline in standalone frontend preview
+        }
+
+        saveMockSession(createUserFromAuth(email, displayName));
+        router.push('/dashboard');
+        return;
+      }
+
+      // Fallback when Firebase Web env vars are not configured
+      saveMockSession(createUserFromAuth(email, isSignUp ? name : undefined));
+      router.push('/dashboard');
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message.replace(/^Firebase:\s*/i, '')
+          : 'Authentication failed. Please check your credentials.';
+      setFeedback({ message, tone: 'error' });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleForgotPassword = () => {
+  const handleForgotPassword = async () => {
+    const auth = getFirebaseAuth();
+    if (auth && isFirebaseConfigured() && email.trim().includes('@')) {
+      try {
+        await sendPasswordResetEmail(auth, email.trim());
+        setFeedback({
+          message: `Password reset email sent to ${email.trim()}.`,
+          tone: 'success',
+        });
+        return;
+      } catch {
+        // Fall through to helpful message
+      }
+    }
     setFeedback({
-      message:
-        'Password reset is a visual preview in this prototype. Use any sample email and password to continue.',
+      message: 'Enter your account email above to receive a Firebase password reset link.',
       tone: 'success',
     });
   };
@@ -229,8 +289,20 @@ export function AuthForm() {
           </div>
         </div>
 
-        <Button type="submit" variant="primary" fullWidth className="mt-gutter-xs">
-          <span>{isSignUp ? 'Create Account' : 'Log In'}</span>
+        <Button
+          type="submit"
+          variant="primary"
+          fullWidth
+          disabled={isSubmitting}
+          className="mt-gutter-xs"
+        >
+          <span>
+            {isSubmitting
+              ? 'Connecting...'
+              : isSignUp
+                ? 'Create Account'
+                : 'Log In'}
+          </span>
           <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </Button>
       </form>
