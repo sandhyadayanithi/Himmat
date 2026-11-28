@@ -5,6 +5,7 @@ pydantic-settings
 python-dotenv
 sqlalchemy
 psycopg[binary]
+alembic
 firebase-admin
 python-multipart
 openai-whisper
@@ -15,3 +16,5 @@ scipy
 numpy
 httpx
 pytest
+pytest
+httpx

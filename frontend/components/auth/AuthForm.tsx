@@ -2,11 +2,24 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  updateProfile,
+} from 'firebase/auth';
 import { ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck, User } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { MOCK_CREDENTIALS } from '@/lib/mock-data';
 import { createUserFromAuth, saveMockSession } from '@/lib/auth-storage';
+import {
+  getFirebaseAuth,
+  getGoogleAuthProvider,
+  isFirebaseConfigured,
+} from '@/lib/firebase';
+import { apiClient } from '@/lib/api-client';
 import type { AuthMode } from '@/types/hershield';
 
 interface FeedbackState {
@@ -21,6 +34,7 @@ export function AuthForm() {
   const [email, setEmail] = useState(MOCK_CREDENTIALS.email);
   const [password, setPassword] = useState(MOCK_CREDENTIALS.password);
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
   const isSignUp = mode === 'signup';
@@ -30,7 +44,7 @@ export function AuthForm() {
     setFeedback(null);
   };
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFeedback(null);
 
@@ -50,25 +64,120 @@ export function AuthForm() {
       return;
     }
 
-    if (password.trim().length < 4) {
+    if (password.trim().length < 6) {
       setFeedback({
-        message: 'Please enter a password with at least 4 characters.',
+        message: 'Please enter a password with at least 6 characters.',
         tone: 'error',
       });
       return;
     }
 
-    const user = createUserFromAuth(email, isSignUp ? name : undefined);
-    saveMockSession(user);
-    router.push('/dashboard');
+    setIsSubmitting(true);
+    try {
+      const auth = getFirebaseAuth();
+      if (auth && isFirebaseConfigured()) {
+        if (isSignUp) {
+          const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+          await updateProfile(cred.user, { displayName: name.trim() });
+        } else {
+          await signInWithEmailAndPassword(auth, email.trim(), password);
+        }
+
+        const displayName =
+          auth.currentUser?.displayName ||
+          (isSignUp ? name.trim() : email.split('@')[0]);
+
+        // Sync user profile to FastAPI/PostgreSQL when backend is reachable
+        try {
+          await apiClient.registerUser({
+            full_name: displayName,
+            email: email.trim(),
+          });
+        } catch {
+          // Backend may be offline in standalone frontend preview
+        }
+
+        saveMockSession(createUserFromAuth(email, displayName));
+        router.push('/dashboard');
+        return;
+      }
+
+      // Fallback when Firebase Web env vars are not configured
+      saveMockSession(createUserFromAuth(email, isSignUp ? name : undefined));
+      router.push('/dashboard');
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message.replace(/^Firebase:\s*/i, '')
+          : 'Authentication failed. Please check your credentials.';
+      setFeedback({ message, tone: 'error' });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleForgotPassword = () => {
+  const handleForgotPassword = async () => {
+    const auth = getFirebaseAuth();
+    if (auth && isFirebaseConfigured() && email.trim().includes('@')) {
+      try {
+        await sendPasswordResetEmail(auth, email.trim());
+        setFeedback({
+          message: `Password reset email sent to ${email.trim()}.`,
+          tone: 'success',
+        });
+        return;
+      } catch {
+        // Fall through to helpful message
+      }
+    }
     setFeedback({
-      message:
-        'Password reset is a visual preview in this prototype. Use any sample email and password to continue.',
+      message: 'Enter your account email above to receive a Firebase password reset link.',
       tone: 'success',
     });
+  };
+
+  const handleGoogleSignIn = async () => {
+    setFeedback(null);
+    const auth = getFirebaseAuth();
+    if (!auth || !isFirebaseConfigured()) {
+      setFeedback({
+        message: 'Configure your Firebase keys in frontend/.env to enable Google Sign-In.',
+        tone: 'error',
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const result = await signInWithPopup(auth, getGoogleAuthProvider());
+      const userEmail = result.user.email || MOCK_CREDENTIALS.email;
+      const displayName = result.user.displayName || userEmail.split('@')[0];
+
+      try {
+        await apiClient.registerUser({
+          full_name: displayName,
+          email: userEmail,
+        });
+      } catch {
+        // Backend may be offline in standalone frontend preview
+      }
+
+      saveMockSession(createUserFromAuth(userEmail, displayName));
+      router.push('/dashboard');
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/popup-closed-by-user') {
+        setFeedback({ message: 'Google sign-in was cancelled.', tone: 'error' });
+      } else {
+        const message =
+          err instanceof Error
+            ? err.message.replace(/^Firebase:\s*/i, '')
+            : 'Google sign-in failed. Please try again.';
+        setFeedback({ message, tone: 'error' });
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -229,11 +338,61 @@ export function AuthForm() {
           </div>
         </div>
 
-        <Button type="submit" variant="primary" fullWidth className="mt-gutter-xs">
-          <span>{isSignUp ? 'Create Account' : 'Log In'}</span>
+        <Button
+          type="submit"
+          variant="primary"
+          fullWidth
+          disabled={isSubmitting}
+          className="mt-gutter-xs"
+        >
+          <span>
+            {isSubmitting
+              ? 'Connecting...'
+              : isSignUp
+                ? 'Create Account'
+                : 'Log In'}
+          </span>
           <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </Button>
       </form>
+
+      {/* Divider */}
+      <div className="relative flex items-center py-0.5">
+        <div className="flex-grow border-t border-light-outline-variant" />
+        <span className="shrink-0 mx-3 font-body text-label-sm text-light-on-surface-variant">
+          or
+        </span>
+        <div className="flex-grow border-t border-light-outline-variant" />
+      </div>
+
+      {/* Google Sign-In */}
+      <Button
+        type="button"
+        variant="secondary"
+        fullWidth
+        disabled={isSubmitting}
+        onClick={handleGoogleSignIn}
+      >
+        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            fill="#4285F4"
+            d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+          />
+          <path
+            fill="#34A853"
+            d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+          />
+          <path
+            fill="#EA4335"
+            d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+          />
+        </svg>
+        <span>Continue with Google</span>
+      </Button>
 
       {/* Privacy Reassurance */}
       <div className="flex items-start gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">

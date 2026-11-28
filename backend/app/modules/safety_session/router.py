@@ -1,0 +1,349 @@
+"""FastAPI router for D1 Safety Session and User Management."""
+
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+from app.database import get_db
+from app.modules.safety_session.models import EmergencyContact, SafetySession, User
+from app.modules.safety_session.schemas import (
+    ContactCreateRequest,
+    ContactResponse,
+    ContactUpdateRequest,
+    RegisterRequest,
+    SessionCreateRequest,
+    SessionResponse,
+    SessionUpdateRequest,
+    UserResponse,
+    UserUpdateRequest,
+)
+from app.shared.auth import FirebaseClaims, get_current_firebase_claims, get_current_user
+
+router = APIRouter(prefix="/api/v1", tags=["Safety Session & User Management"])
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _to_user_response(user: User, db: Session) -> UserResponse:
+    total_sessions = (
+        db.query(func.count(SafetySession.id))
+        .filter(SafetySession.user_id == user.id)
+        .scalar()
+        or 0
+    )
+    contacts_count = (
+        db.query(func.count(EmergencyContact.id))
+        .filter(EmergencyContact.user_id == user.id)
+        .scalar()
+        or 0
+    )
+    return UserResponse(
+        id=user.id,
+        firebase_uid=user.firebase_uid,
+        email=user.email,
+        full_name=user.full_name,
+        phone=user.phone,
+        created_at=user.created_at,
+        updated_at=user.updated_at,
+        total_sessions=int(total_sessions),
+        contacts_count=int(contacts_count),
+    )
+
+
+def _to_session_response(session: SafetySession) -> SessionResponse:
+    return SessionResponse(
+        session_id=session.id,
+        user_id=session.user_id,
+        status=session.status,  # type: ignore[arg-type]
+        started_at=session.started_at,
+        ended_at=session.ended_at,
+        duration_seconds=session.duration_seconds,
+        voice_monitoring_state=session.voice_monitoring_state,
+        location_monitoring_state=session.location_monitoring_state,
+        created_at=session.created_at,
+        updated_at=session.updated_at,
+    )
+
+
+@router.post("/auth/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def register_user(
+    payload: RegisterRequest,
+    claims: FirebaseClaims = Depends(get_current_firebase_claims),
+    db: Session = Depends(get_db),
+) -> UserResponse:
+    """Register or sync a Firebase-authenticated user into PostgreSQL."""
+    email = claims.email or payload.email
+    if not email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email address is required.",
+        )
+
+    existing = db.query(User).filter(User.firebase_uid == claims.uid).first()
+    if existing is not None:
+        existing.full_name = payload.full_name.strip() or existing.full_name
+        if payload.phone is not None:
+            existing.phone = payload.phone
+        db.commit()
+        db.refresh(existing)
+        return _to_user_response(existing, db)
+
+    user = User(
+        firebase_uid=claims.uid,
+        email=email.strip().lower(),
+        full_name=payload.full_name.strip(),
+        phone=payload.phone,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return _to_user_response(user, db)
+
+
+@router.get("/users/me", response_model=UserResponse)
+def get_me(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserResponse:
+    """Get the authenticated user's profile and summary counts."""
+    return _to_user_response(current_user, db)
+
+
+@router.patch("/users/me", response_model=UserResponse)
+def update_me(
+    payload: UserUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserResponse:
+    """Update the authenticated user's profile fields."""
+    if payload.full_name is not None:
+        current_user.full_name = payload.full_name.strip()
+    if payload.phone is not None:
+        current_user.phone = payload.phone.strip() or None
+
+    db.commit()
+    db.refresh(current_user)
+    return _to_user_response(current_user, db)
+
+
+@router.post("/contacts", response_model=ContactResponse, status_code=status.HTTP_201_CREATED)
+def create_contact(
+    payload: ContactCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> EmergencyContact:
+    """Create an emergency contact for the authenticated user."""
+    if payload.is_primary:
+        db.query(EmergencyContact).filter(
+            EmergencyContact.user_id == current_user.id,
+            EmergencyContact.is_primary.is_(True),
+        ).update({"is_primary": False})
+
+    contact = EmergencyContact(
+        user_id=current_user.id,
+        name=payload.name.strip(),
+        relationship_type=payload.relationship_type.strip(),
+        phone=payload.phone.strip(),
+        is_primary=payload.is_primary,
+    )
+    db.add(contact)
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
+@router.get("/contacts", response_model=list[ContactResponse])
+def list_contacts(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[EmergencyContact]:
+    """List all emergency contacts belonging to the authenticated user."""
+    return (
+        db.query(EmergencyContact)
+        .filter(EmergencyContact.user_id == current_user.id)
+        .order_by(EmergencyContact.is_primary.desc(), EmergencyContact.created_at.asc())
+        .all()
+    )
+
+
+@router.patch("/contacts/{contact_id}", response_model=ContactResponse)
+def update_contact(
+    contact_id: str,
+    payload: ContactUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> EmergencyContact:
+    """Update an emergency contact owned by the authenticated user."""
+    contact = (
+        db.query(EmergencyContact)
+        .filter(
+            EmergencyContact.id == contact_id,
+            EmergencyContact.user_id == current_user.id,
+        )
+        .first()
+    )
+    if contact is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Emergency contact not found.",
+        )
+
+    if payload.is_primary:
+        db.query(EmergencyContact).filter(
+            EmergencyContact.user_id == current_user.id,
+            EmergencyContact.id != contact_id,
+            EmergencyContact.is_primary.is_(True),
+        ).update({"is_primary": False})
+
+    if payload.name is not None:
+        contact.name = payload.name.strip()
+    if payload.relationship_type is not None:
+        contact.relationship_type = payload.relationship_type.strip()
+    if payload.phone is not None:
+        contact.phone = payload.phone.strip()
+    if payload.is_primary is not None:
+        contact.is_primary = payload.is_primary
+
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
+@router.delete("/contacts/{contact_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_contact(
+    contact_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Delete an emergency contact owned by the authenticated user."""
+    contact = (
+        db.query(EmergencyContact)
+        .filter(
+            EmergencyContact.id == contact_id,
+            EmergencyContact.user_id == current_user.id,
+        )
+        .first()
+    )
+    if contact is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Emergency contact not found.",
+        )
+    db.delete(contact)
+    db.commit()
+
+
+@router.post("/sessions", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
+def create_session(
+    payload: SessionCreateRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SessionResponse:
+    """Create a new safety session (optionally activating immediately)."""
+    activate_now = payload.activate_immediately if payload else False
+    now = _utcnow()
+
+    # Stop any stale active sessions for this user to keep one active session at a time.
+    active_sessions = (
+        db.query(SafetySession)
+        .filter(SafetySession.user_id == current_user.id, SafetySession.status == "active")
+        .all()
+    )
+    for active in active_sessions:
+        active.status = "stopped"
+        active.ended_at = now
+        if active.started_at is not None:
+            started = (
+                active.started_at
+                if active.started_at.tzinfo is not None
+                else active.started_at.replace(tzinfo=timezone.utc)
+            )
+            active.duration_seconds = max(0, int((now - started).total_seconds()))
+        active.voice_monitoring_state = "mock_stopped"
+        active.location_monitoring_state = "mock_stopped"
+
+    session = SafetySession(
+        user_id=current_user.id,
+        status="active" if activate_now else "created",
+        started_at=now if activate_now else None,
+        voice_monitoring_state="mock_active" if activate_now else "mock_standby",
+        location_monitoring_state="mock_active" if activate_now else "mock_standby",
+    )
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    return _to_session_response(session)
+
+
+@router.get("/sessions", response_model=list[SessionResponse])
+def list_sessions(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[SessionResponse]:
+    """List safety sessions for the authenticated user, newest first."""
+    sessions = (
+        db.query(SafetySession)
+        .filter(SafetySession.user_id == current_user.id)
+        .order_by(SafetySession.created_at.desc())
+        .limit(20)
+        .all()
+    )
+    return [_to_session_response(s) for s in sessions]
+
+
+@router.patch("/sessions/{session_id}", response_model=SessionResponse)
+def update_session_status(
+    session_id: str,
+    payload: SessionUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SessionResponse:
+    """Activate or stop an existing safety session owned by the user."""
+    session = (
+        db.query(SafetySession)
+        .filter(
+            SafetySession.id == session_id,
+            SafetySession.user_id == current_user.id,
+        )
+        .first()
+    )
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Safety session not found.",
+        )
+
+    now = _utcnow()
+
+    if payload.status == "active":
+        if session.status == "stopped":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Stopped safety sessions cannot be reactivated. Create a new session.",
+            )
+        if session.status == "created":
+            session.status = "active"
+            session.started_at = now
+            session.voice_monitoring_state = "mock_active"
+            session.location_monitoring_state = "mock_active"
+
+    elif payload.status == "stopped":
+        if session.status == "stopped":
+            return _to_session_response(session)
+        session.status = "stopped"
+        session.ended_at = now
+        if session.started_at is not None:
+            started = (
+                session.started_at
+                if session.started_at.tzinfo is not None
+                else session.started_at.replace(tzinfo=timezone.utc)
+            )
+            session.duration_seconds = max(0, int((now - started).total_seconds()))
+        session.voice_monitoring_state = "mock_stopped"
+        session.location_monitoring_state = "mock_stopped"
+
+    db.commit()
+    db.refresh(session)
+    return _to_session_response(session)
