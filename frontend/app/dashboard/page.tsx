@@ -10,7 +10,6 @@ import { StatsCard } from '@/components/dashboard/StatsCard';
 import { EmergencyContacts } from '@/components/dashboard/EmergencyContacts';
 import { SafetyTips } from '@/components/dashboard/SafetyTips';
 import {
-  MOCK_EMERGENCY_CONTACTS,
   MOCK_SAFETY_TIPS,
   MOCK_STATS,
   MOCK_USER,
@@ -55,7 +54,7 @@ function mapApiContact(c: ApiContact, index: number): EmergencyContact {
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<UserProfile>(MOCK_USER);
-  const [contacts, setContacts] = useState<EmergencyContact[]>(MOCK_EMERGENCY_CONTACTS);
+  const [contacts, setContacts] = useState<EmergencyContact[]>([]);
   const [stats, setStats] = useState<DashboardStat[]>(MOCK_STATS);
   const [safetyStatus, setSafetyStatus] = useState<SafetyModeStatus>('inactive');
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -103,9 +102,7 @@ export default function DashboardPage() {
         ]);
 
         setUser(createUserFromAuth(me.email, me.full_name));
-        if (apiContacts.length > 0) {
-          setContacts(apiContacts.map(mapApiContact));
-        }
+        setContacts(apiContacts.map(mapApiContact));
         setStats([
           {
             id: 'sessions',

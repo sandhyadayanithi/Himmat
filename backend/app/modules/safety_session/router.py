@@ -1,6 +1,6 @@
 """FastAPI router for D1 Safety Session and User Management."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -21,9 +21,19 @@ from app.shared.auth import FirebaseClaims, get_current_firebase_claims, get_cur
 
 router = APIRouter(prefix="/api/v1", tags=["Safety Session & User Management"])
 
+IST = timezone(timedelta(hours=5, minutes=30))
 
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+
+def _now_ist() -> datetime:
+    return datetime.now(IST)
+
+
+def _to_ist(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=IST)
+    return dt.astimezone(IST)
 
 
 def _to_user_response(user: User, db: Session) -> UserResponse:
@@ -57,13 +67,13 @@ def _to_session_response(session: SafetySession) -> SessionResponse:
         session_id=session.id,
         user_id=session.user_id,
         status=session.status,  # type: ignore[arg-type]
-        started_at=session.started_at,
-        ended_at=session.ended_at,
+        started_at=_to_ist(session.started_at),
+        ended_at=_to_ist(session.ended_at),
         duration_seconds=session.duration_seconds,
         voice_monitoring_state=session.voice_monitoring_state,
         location_monitoring_state=session.location_monitoring_state,
-        created_at=session.created_at,
-        updated_at=session.updated_at,
+        created_at=_to_ist(session.created_at) or _now_ist(),
+        updated_at=_to_ist(session.updated_at) or _now_ist(),
     )
 
 
@@ -243,7 +253,7 @@ def create_session(
 ) -> SessionResponse:
     """Create a new safety session (optionally activating immediately)."""
     activate_now = payload.activate_immediately if payload else False
-    now = _utcnow()
+    now = _now_ist()
 
     # Stop any stale active sessions for this user to keep one active session at a time.
     active_sessions = (
@@ -255,11 +265,8 @@ def create_session(
         active.status = "stopped"
         active.ended_at = now
         if active.started_at is not None:
-            started = (
-                active.started_at
-                if active.started_at.tzinfo is not None
-                else active.started_at.replace(tzinfo=timezone.utc)
-            )
+            started = _to_ist(active.started_at)
+            assert started is not None
             active.duration_seconds = max(0, int((now - started).total_seconds()))
         active.voice_monitoring_state = "mock_stopped"
         active.location_monitoring_state = "mock_stopped"
@@ -315,7 +322,7 @@ def update_session_status(
             detail="Safety session not found.",
         )
 
-    now = _utcnow()
+    now = _now_ist()
 
     if payload.status == "active":
         if session.status == "stopped":
@@ -335,11 +342,8 @@ def update_session_status(
         session.status = "stopped"
         session.ended_at = now
         if session.started_at is not None:
-            started = (
-                session.started_at
-                if session.started_at.tzinfo is not None
-                else session.started_at.replace(tzinfo=timezone.utc)
-            )
+            started = _to_ist(session.started_at)
+            assert started is not None
             session.duration_seconds = max(0, int((now - started).total_seconds()))
         session.voice_monitoring_state = "mock_stopped"
         session.location_monitoring_state = "mock_stopped"

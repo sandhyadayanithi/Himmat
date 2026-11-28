@@ -47,10 +47,17 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers,
+    });
+  } catch {
+    throw new Error(
+      `Cannot reach HERShield backend at ${API_BASE_URL}. Make sure FastAPI is running on port 8000.`
+    );
+  }
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
