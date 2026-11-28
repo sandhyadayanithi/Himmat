@@ -35,14 +35,24 @@ class WhisperSTTProvider(BaseSTTProvider):
         language: Optional[str] = None
     ) -> STTResult:
         try:
-            model = get_whisper_model(self.model_name)
-            options = {"fp16": False}
-            if language:
-                options["language"] = language
+            import whisper
 
-            result = model.transcribe(audio_path, **options)
+            model = get_whisper_model(self.model_name)
+            supported_codes = set(voice_config.supported_languages.keys())
+
+            target_lang = language.lower() if language else None
+            if not target_lang:
+                # Restrict auto-detection strictly to supported languages (en, hi, ta, te, ml, kn)
+                audio = whisper.load_audio(audio_path)
+                audio = whisper.pad_or_trim(audio)
+                mel = whisper.log_mel_spectrogram(audio, n_mels=model.dims.n_mels).to(model.device)
+                _, probs = model.detect_language(mel)
+                filtered_probs = {code: probs.get(code, 0.0) for code in supported_codes}
+                target_lang = max(filtered_probs, key=lambda c: filtered_probs[c])
+
+            result = model.transcribe(audio_path, language=target_lang, fp16=False)
             transcript = result.get("text", "").strip()
-            detected_lang = result.get("language", language or "en")
+            detected_lang = result.get("language", target_lang)
 
             return STTResult(
                 transcript=transcript,

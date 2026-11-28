@@ -17,6 +17,27 @@ def validate_session_id(session_id: Optional[str]) -> str:
     return session_id.strip()
 
 
+def validate_language(language: Optional[str]) -> Optional[str]:
+    """
+    Validate optional language code against the supported regional languages
+    (en, hi, ta, te, ml, kn). Returns None for auto-detection.
+    """
+    if not language or not language.strip():
+        return None
+    normalized = language.strip().lower()
+    if normalized == "auto":
+        return None
+    if normalized not in voice_config.supported_languages:
+        allowed = ", ".join(
+            f"{code} ({name})" for code, name in voice_config.supported_languages.items()
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported language '{language}'. Supported languages: {allowed}.",
+        )
+    return normalized
+
+
 async def validate_and_save_temporary_audio(file: UploadFile) -> tuple[str, bytes]:
     """
     Validate uploaded audio file and write temporarily to disk for processing.
