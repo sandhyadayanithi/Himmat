@@ -41,47 +41,46 @@ export function EmergencyAlertStatusCard({
   if (!activeAlert || activeAlert.status === 'RESOLVED') {
     return (
       <Card variant="outlined" className="p-gutter-lg flex flex-col gap-gutter-md">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-gutter-sm">
-            <span className="w-8 h-8 rounded-full bg-light-surface-container text-light-on-surface-variant flex items-center justify-center">
+            <span className="w-9 h-9 rounded-lg bg-pastel-pink border-2 border-[#1E1E1E] text-[#1E1E1E] flex items-center justify-center">
               <ShieldAlert className="w-4 h-4" />
             </span>
             <div>
-              <h3 className="font-title text-title-md text-light-on-surface">
-                Emergency Alert Protocol
+              <h3 className="font-serif font-bold text-title-lg text-[#1E1E1E]">
+                Emergency SOS
               </h3>
               <p className="font-body text-label-sm text-light-on-surface-variant">
-                No active emergency · Standby for instant SOS, Appwrite Push & Bird SMS dispatch
+                Ready to notify your trusted contacts immediately
               </p>
             </div>
           </div>
 
-          <span className="px-2.5 py-0.5 rounded-full bg-success-tint text-on-success-tint text-label-sm font-semibold">
-            NO ACTIVE EMERGENCY
+          <span className="px-3 py-1 rounded-full bg-pastel-mint border-2 border-[#1E1E1E] text-[#1E1E1E] text-label-sm font-semibold self-start sm:self-auto">
+            Standby · All Clear
           </span>
         </div>
 
-        <div className="p-4 rounded-md bg-light-surface-container-low border border-light-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+        <div className="p-4 rounded-xl bg-light-surface-container-low border-2 border-[#1E1E1E] flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
           <div className="flex flex-col gap-1.5 max-w-prose">
-            <span className="font-title text-label-lg font-semibold text-light-on-surface">
-              Manual Emergency Trigger
+            <span className="font-title text-label-lg font-bold text-[#1E1E1E]">
+              Need immediate help?
             </span>
             <p className="font-body text-body-md text-light-on-surface-variant">
-              In an immediate crisis, trigger instant dispatch to all trusted contacts.
+              One tap sends an urgent alert and your live location to all your trusted contacts.
             </p>
             {hasValidLocation ? (
-              <span className="inline-flex items-center gap-1.5 font-body text-label-sm text-on-success-tint">
+              <span className="inline-flex items-center gap-1.5 font-body text-label-sm font-medium text-on-success-tint">
                 <MapPin className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  GPS location ready (±{Math.round(location.accuracy ?? 0)}m)
-                  {identifiedAddress ? ' · Street address will be attached' : ''}
+                  Location ready{identifiedAddress ? ' · Address attached' : ''}
                 </span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 font-body text-label-sm text-light-on-primary-container">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-pineapple-yellow" />
                 <span>
-                  Location unavailable — SOS will still dispatch without GPS coordinates
+                  Location unavailable — SOS will still alert your contacts
                 </span>
               </span>
             )}
@@ -92,10 +91,10 @@ export function EmergencyAlertStatusCard({
             variant="danger"
             size="lg"
             onClick={onTriggerManualSOS}
-            className="shrink-0 font-semibold"
+            className="shrink-0 font-bold"
           >
-            <Radio className="w-5 h-5 mr-2 animate-pulse" />
-            Trigger SOS
+            <Radio className="w-5 h-5 animate-pulse" />
+            <span>Trigger SOS</span>
           </Button>
         </div>
       </Card>
@@ -118,25 +117,25 @@ export function EmergencyAlertStatusCard({
   return (
     <Card
       variant="outlined"
-      className="p-gutter-lg border-2 border-danger bg-danger-tint/20 flex flex-col gap-gutter-md animate-in fade-in"
+      className="p-gutter-lg border-2 border-[#1E1E1E] bg-danger-tint flex flex-col gap-gutter-md shadow-editorial"
     >
       {/* Alert Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
         <div className="flex items-center gap-gutter-sm">
-          <span className="w-9 h-9 rounded-full bg-danger text-white flex items-center justify-center animate-pulse">
+          <span className="w-10 h-10 rounded-lg bg-sos-coral border-2 border-[#1E1E1E] text-white flex items-center justify-center animate-pulse">
             <Radio className="w-5 h-5" />
           </span>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="font-headline text-headline-md text-on-danger">
-                EMERGENCY ALERT ACTIVE
+              <h3 className="font-serif font-bold text-headline-md text-on-danger">
+                Emergency Alert Active
               </h3>
-              <span className="px-2 py-0.5 rounded bg-danger text-white font-mono text-[11px] font-bold">
+              <span className="px-2 py-0.5 rounded-md bg-sos-coral border border-[#1E1E1E] text-white font-mono text-[11px] font-bold">
                 {activeAlert.severity}
               </span>
             </div>
-            <p className="font-body text-label-sm text-light-on-surface-variant font-mono">
-              ID: {activeAlert.alert_id} · Trigger: {activeAlert.trigger_source}
+            <p className="font-body text-label-sm text-light-on-surface-variant">
+              Your trusted contacts are being notified right now
             </p>
           </div>
         </div>
@@ -149,26 +148,24 @@ export function EmergencyAlertStatusCard({
           onClick={handleResolve}
           className="shrink-0 font-semibold"
         >
-          <ShieldCheck className="w-4 h-4 mr-1.5 text-on-success-tint" />
-          I am Safe · Cancel Alert
+          <ShieldCheck className="w-4 h-4 text-on-success-tint" />
+          <span>I am Safe · Cancel Alert</span>
         </Button>
       </div>
 
       {/* Dispatch Timeline */}
-      <div className="p-gutter-md rounded-md bg-light-surface border border-danger/30 flex flex-col gap-3">
-        <span className="font-title text-label-md font-semibold text-light-on-surface flex items-center gap-1.5">
-          <BellRing className="w-4 h-4 text-danger" />
-          Live Dispatch Timeline
+      <div className="p-gutter-md rounded-xl bg-white border-2 border-[#1E1E1E] flex flex-col gap-3">
+        <span className="font-title text-label-md font-bold text-[#1E1E1E] flex items-center gap-1.5">
+          <BellRing className="w-4 h-4 text-sos-coral" />
+          Alert Progress
         </span>
 
         <div className="flex flex-col gap-2 font-body text-body-md">
-          {/* Step 1: Alert Created */}
           <div className="flex items-center gap-2 text-on-success-tint">
             <CheckCircle className="w-4 h-4 shrink-0" />
-            <span>Emergency alert generated & persisted in database</span>
+            <span>Emergency alert created and saved</span>
           </div>
 
-          {/* Step 2: Location Broadcast */}
           {activeAlert.latitude !== null &&
           activeAlert.latitude !== undefined &&
           activeAlert.longitude !== null &&
@@ -176,10 +173,7 @@ export function EmergencyAlertStatusCard({
             <div className="flex items-start gap-2 text-on-success-tint">
               <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="flex flex-col">
-                <span>
-                  GPS Coordinates attached ({activeAlert.latitude.toFixed(5)},{' '}
-                  {activeAlert.longitude.toFixed(5)})
-                </span>
+                <span>Live location attached to alert</span>
                 {activeAlert.address && (
                   <span className="text-label-sm text-light-on-surface-variant">
                     {activeAlert.address}
@@ -191,18 +185,17 @@ export function EmergencyAlertStatusCard({
             <div className="flex items-start gap-2 text-light-on-primary-container">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-pineapple-yellow" />
               <span>
-                Location unavailable — SOS dispatched without GPS coordinates
+                Location unavailable — SOS sent without GPS coordinates
               </span>
             </div>
           )}
 
-          {/* Step 3: Push & SMS Dispatched */}
-          <div className="flex items-center gap-2 text-light-on-surface">
-            <span className="w-4 h-4 rounded-full border-2 border-danger bg-danger/20 flex items-center justify-center shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-danger" />
+          <div className="flex items-center gap-2 text-[#1E1E1E]">
+            <span className="w-4 h-4 rounded-full border-2 border-sos-coral bg-sos-coral/20 flex items-center justify-center shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-sos-coral" />
             </span>
             <span>
-              Appwrite Push & Bird SMS dispatched to {activeAlert.notifications.length || 2} trusted contacts
+              Alert sent to {activeAlert.notifications.length || 2} trusted contacts
             </span>
           </div>
         </div>
@@ -210,15 +203,15 @@ export function EmergencyAlertStatusCard({
         {/* Live Tracking Link Share */}
         <div className="pt-2 border-t border-light-outline-variant flex items-center justify-between">
           <span className="font-body text-label-sm text-light-on-surface-variant">
-            Live Emergency Tracking URL
+            Shareable Live Tracking Link
           </span>
           <button
             type="button"
             onClick={handleCopyLink}
-            className="flex items-center gap-1 font-body text-label-sm text-light-on-surface hover:underline cursor-pointer"
+            className="flex items-center gap-1.5 font-body text-label-sm font-semibold text-[#1E1E1E] hover:underline cursor-pointer"
           >
             <Copy className="w-3.5 h-3.5" />
-            <span>{copiedLink ? 'Copied to Clipboard!' : 'Copy Share Link'}</span>
+            <span>{copiedLink ? 'Copied!' : 'Copy Link'}</span>
           </button>
         </div>
       </div>

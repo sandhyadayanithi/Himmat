@@ -188,7 +188,7 @@ export default function ContactsPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-light-surface">
+    <div className="min-h-screen flex flex-col bg-paper-grid">
       <Header user={user} onLogout={handleLogout} />
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-lg sm:py-gutter-xl flex flex-col gap-gutter-xl">

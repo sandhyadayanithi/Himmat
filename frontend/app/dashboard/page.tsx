@@ -879,10 +879,11 @@ export default function DashboardPage() {
   const isSafetyActive = safetyStatus === 'active';
 
   return (
-    <div className="min-h-screen flex flex-col bg-light-surface">
+    <div className="min-h-screen flex flex-col bg-paper-grid">
       <Header
         user={user}
         onLogout={handleLogout}
+        onQuickSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Header quick SOS button clicked')}
       />
 
       {/* Permission Recovery Banner (when Geolocation or Push is Denied) */}
@@ -940,24 +941,25 @@ export default function DashboardPage() {
               : undefined
           }
           voiceMonitoring={{
-            label: 'Microphone',
+            label: 'Voice Protection',
             detail: isSafetyActive
-              ? 'Active · Live 5s Whisper + IndicBERT check (D2)'
-              : 'Standby · Voice analysis ready',
+              ? 'Active · Listening gently for distress'
+              : 'Standby · Ready when you need it',
             isMock: false,
             active: isSafetyActive,
           }}
           locationMonitoring={{
-            label: 'GPS Geolocation & OpenStreetMap',
+            label: 'Live Location',
             detail: isLiveTracking && hasValidLocation
-              ? `Live · ±${Math.round(location?.accuracy ?? 0)}m accuracy (D3)`
+              ? 'Active · Live location ready'
               : hasValidLocation
-              ? 'Last known position restored · Enable live GPS'
+              ? 'Last known position saved'
               : 'Standby · Waiting for GPS fix',
             isMock: false,
             active: isLiveTracking && hasValidLocation,
           }}
           onToggle={handleToggleSafetyMode}
+          onTriggerSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Hero urgent SOS button clicked')}
         />
 
         {/* D2 Real-Time Voice Intelligence Engine */}
@@ -1042,6 +1044,17 @@ export default function DashboardPage() {
         }}
         onTimeout={handleSafetyCheckTimeout}
       />
+
+      {/* Sticky Quick SOS Floating Button for Instant Distress Access */}
+      <button
+        type="button"
+        onClick={() => handleTriggerEmergency('MANUAL_SOS', 'Floating urgent SOS button clicked')}
+        aria-label="Trigger Urgent SOS"
+        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 px-5 py-3.5 rounded-full bg-sos-coral text-white border-2 border-[#1E1E1E] shadow-editorial-lg hover:bg-[#d63b40] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none font-body text-label-lg font-bold cursor-pointer transition-all"
+      >
+        <span className="w-2.5 h-2.5 rounded-full bg-white animate-ping" aria-hidden="true" />
+        <span>SOS</span>
+      </button>
     </div>
   );
 }

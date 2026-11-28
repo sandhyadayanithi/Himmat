@@ -9,10 +9,10 @@ interface CardProps {
 }
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
-  elevated: 'bg-light-surface border border-light-outline-variant shadow-sm',
-  outlined: 'bg-light-surface border border-light-outline-variant shadow-sm',
-  filled: 'bg-light-primary-container border border-light-outline-variant',
-  active: 'bg-light-secondary-container border border-light-secondary shadow-sm',
+  elevated: 'bg-white border-2 border-[#1E1E1E] shadow-editorial',
+  outlined: 'bg-white border-2 border-[#1E1E1E] shadow-editorial-sm',
+  filled: 'bg-pastel-butter/75 border-2 border-[#1E1E1E] shadow-editorial-sm',
+  active: 'bg-pastel-mint/60 border-2 border-[#1E1E1E] shadow-editorial',
 };
 
 export function Card({
@@ -22,7 +22,7 @@ export function Card({
 }: CardProps) {
   return (
     <article
-      className={`rounded-lg transition-colors duration-state-change ease-state-change ${VARIANT_CLASSES[variant]} ${className}`}
+      className={`rounded-xl transition-all duration-state-change ease-state-change ${VARIANT_CLASSES[variant]} ${className}`}
     >
       {children}
     </article>
