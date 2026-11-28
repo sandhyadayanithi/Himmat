@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
-import { SUPPORTED_LANGUAGES, SupportedLanguage } from '../types/voice';
+import { SUPPORTED_LANGUAGES, SupportedLanguage, VoiceAnalyzeResponse } from '../types/voice';
 import { MicrophonePermission } from './MicrophonePermission';
 import { RecordingIndicator } from './RecordingIndicator';
 import { AudioProcessingStatus } from './AudioProcessingStatus';
@@ -13,11 +13,13 @@ import { VoiceAnalysisResult } from './VoiceAnalysisResult';
 interface VoiceModuleContainerProps {
   isSafetyActive: boolean;
   sessionId?: string;
+  onAnalysisComplete?: (response: VoiceAnalyzeResponse) => void;
 }
 
 export function VoiceModuleContainer({
   isSafetyActive,
   sessionId = 'session_mock_d1',
+  onAnalysisComplete,
 }: VoiceModuleContainerProps) {
   const [selectedLanguage, setSelectedLanguage] = useState<SupportedLanguage>('auto');
 
@@ -32,8 +34,9 @@ export function VoiceModuleContainer({
   } = useAudioRecorder({
     sessionId,
     isSafetyActive,
-    chunkDurationMs: 5000,
+    chunkDurationMs: 3500,
     language: selectedLanguage,
+    onTranscriptReceived: onAnalysisComplete,
   });
 
   return (
@@ -46,7 +49,7 @@ export function VoiceModuleContainer({
               Voice Intelligence Engine (D2)
             </h3>
             <span className="text-[11px] text-light-on-surface-variant font-body">
-              Safety Session Audio Stream · 5s Sampling Window
+              Safety Session Audio Stream · 3.5s Sampling Window
             </span>
           </div>
         </div>

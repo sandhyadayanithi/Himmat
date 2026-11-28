@@ -73,28 +73,33 @@ class AcousticFeatureExtractor:
 
             duration = float(librosa.get_duration(y=y, sr=sr))
 
-            # 1. Fundamental frequency (F0 / Pitch) via librosa piptrack / yin
+            # 1. RMS Energy (computed first to gate pitch on voiced/active frames)
+            rms = librosa.feature.rms(y=y)
+            rms_frames = rms[0] if rms.size > 0 else np.array([])
+            mean_rms = float(np.mean(rms_frames)) if rms_frames.size > 0 else None
+
+            # 2. Fundamental frequency (F0 / Pitch) via fast librosa.yin gated by energy
             mean_pitch: Optional[float] = None
             pitch_variation: Optional[float] = None
             try:
-                # Use pyin for reliable probabilistic pitch tracking in voice ranges (65Hz - 400Hz)
-                f0, voiced_flag, voiced_probs = librosa.pyin(
+                f0 = librosa.yin(
                     y,
-                    fmin=librosa.note_to_hz('C2'),
-                    fmax=librosa.note_to_hz('C6'),
+                    fmin=float(librosa.note_to_hz('C2')),
+                    fmax=float(librosa.note_to_hz('C6')),
                     sr=sr,
-                    frame_length=2048
+                    frame_length=2048,
                 )
-                valid_f0 = f0[voiced_flag & ~np.isnan(f0)]
+                # Keep frames with sufficient energy and valid human vocal pitch range (65Hz - 450Hz)
+                if rms_frames.size == f0.size:
+                    valid_mask = (~np.isnan(f0)) & (f0 >= 65.0) & (f0 <= 450.0) & (rms_frames > 0.005)
+                else:
+                    valid_mask = (~np.isnan(f0)) & (f0 >= 65.0) & (f0 <= 450.0)
+                valid_f0 = f0[valid_mask]
                 if len(valid_f0) > 0:
                     mean_pitch = float(np.mean(valid_f0))
                     pitch_variation = float(np.std(valid_f0))
             except Exception as e:
                 logger.warning(f"Pitch extraction encountered error: {e}")
-
-            # 2. RMS Energy
-            rms = librosa.feature.rms(y=y)
-            mean_rms = float(np.mean(rms)) if rms.size > 0 else None
 
             # 3. Zero-Crossing Rate (ZCR)
             zcr = librosa.feature.zero_crossing_rate(y)

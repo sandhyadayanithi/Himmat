@@ -28,7 +28,7 @@ export function RiskMonitoringCard({
   onSimulateD2Chunk,
 }: RiskMonitoringCardProps) {
   const riskLevel: RiskLevel = evaluation?.risk_level ?? 'LOW';
-  const riskScore = isMonitoring ? (evaluation?.risk_score ?? 0.12) : 0.05;
+  const riskScore = isMonitoring ? (evaluation?.risk_score ?? 0) : 0;
   const action = isMonitoring ? (evaluation?.recommended_action ?? 'MONITOR') : 'STANDBY';
   const breakdown = evaluation?.breakdown;
 
@@ -124,7 +124,7 @@ export function RiskMonitoringCard({
         <div className="relative w-full h-3 rounded-full bg-light-outline-variant overflow-hidden">
           <div
             className={`h-full transition-all duration-300 rounded-full ${currentTheme.progressColor}`}
-            style={{ width: `${Math.min(100, Math.max(5, riskScore * 100))}%` }}
+            style={{ width: `${Math.min(100, Math.max(0, riskScore * 100))}%` }}
           />
         </div>
 

@@ -15,6 +15,8 @@ import { DiscreetSafetyCheckModal } from '@/components/dashboard/DiscreetSafetyC
 import { EmergencyAlertStatusCard } from '@/components/dashboard/EmergencyAlertStatusCard';
 import { TrustedContactsDashboard } from '@/components/dashboard/TrustedContactsDashboard';
 import { PermissionRecoveryBanner } from '@/components/dashboard/PermissionRecoveryBanner';
+import { VoiceModuleContainer } from '@/features/voice-intelligence/components/VoiceModuleContainer';
+import type { VoiceAnalyzeResponse } from '@/features/voice-intelligence/types/voice';
 import {
   MOCK_SAFETY_TIPS,
   MOCK_STATS,
@@ -93,21 +95,8 @@ export default function DashboardPage() {
   >('default');
   const watchIdRef = useRef<number | null>(null);
 
-  // D3: Risk Evaluation State
-  const [riskEvaluation, setRiskEvaluation] = useState<RiskEvaluationResult | null>({
-    session_id: 'session_hershield_demo',
-    risk_level: 'LOW',
-    risk_score: 0.15,
-    recommended_action: 'MONITOR',
-    breakdown: {
-      acoustic_component: 0.18,
-      text_component: 0.12,
-      temporal_confirmation_met: false,
-      consecutive_high_chunks: 0,
-      signals_detected: ['normal_ambient'],
-    },
-    evaluated_at: new Date().toISOString(),
-  });
+  // D3: Risk Evaluation State (starts at null -> 0/100 until Safety Mode is active & chunks arrive)
+  const [riskEvaluation, setRiskEvaluation] = useState<RiskEvaluationResult | null>(null);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
 
   // D3: Safety Confirmation & Alerts State
@@ -410,9 +399,83 @@ export default function DashboardPage() {
       setActiveSessionId(null);
       setSafetyStatus('inactive');
       setElapsedSeconds(0);
+      setRiskEvaluation(null);
       await clearPersistedSession();
     }
   };
+
+  // Automatically evaluate each live D2 voice chunk through D3 Risk Engine
+  const handleVoiceAnalysisComplete = useCallback(
+    async (res: VoiceAnalyzeResponse) => {
+      setIsEvaluating(true);
+      const currSess = res.session_id || activeSessionId || 'session_hershield_demo';
+      try {
+        const category = res.text_analysis?.category || res.context_category || 'UNKNOWN';
+        const confidence = res.text_analysis?.confidence ?? res.analysis_confidence ?? 0.5;
+        const categoryRiskBase: Record<string, number> = {
+          NORMAL_CONVERSATION: 0.05,
+          ASSERTIVE_BOUNDARY: 0.35,
+          VERBAL_CONFLICT: 0.55,
+          POSSIBLE_THREAT: 0.78,
+          POSSIBLE_DISTRESS: 0.85,
+          UNKNOWN: 0.1,
+        };
+        const textScore =
+          res.text_analysis?.distress_score ??
+          res.text_distress_score ??
+          (categoryRiskBase[category] ?? 0.1) * Math.max(0.5, confidence);
+
+        const rms = res.acoustic_analysis?.features?.rms_energy ?? 0;
+        const acousticScore =
+          res.acoustic_analysis?.distress_score ??
+          res.acoustic_distress_score ??
+          Math.min(1.0, Math.max(0.0, rms * 4.0));
+
+        const d2Payload = {
+          contract_version: '1.0',
+          session_id: currSess,
+          chunk_id: `chunk_${Date.now().toString(36)}`,
+          timestamp: res.timestamp,
+          audio_duration_seconds: res.acoustic_analysis?.features?.speech_duration ?? 5.0,
+          processing_status: res.processing_status,
+          transcription: {
+            status: res.transcript ? 'completed' : 'empty',
+            transcript: res.transcript,
+            detected_language: res.detected_language,
+          },
+          text_analysis: {
+            status: 'completed',
+            text_distress_score: Number(textScore.toFixed(2)),
+            context_category: category,
+            classification_label: category.toLowerCase(),
+            confidence,
+          },
+          acoustic_analysis: {
+            status: 'completed',
+            acoustic_distress_score: Number(acousticScore.toFixed(2)),
+            features: res.acoustic_analysis?.features ?? {},
+          },
+        };
+
+        const result = await apiClient.evaluateRisk(d2Payload);
+        setRiskEvaluation(result);
+
+        if (result.recommended_action === 'SAFETY_CHECK') {
+          setIsSafetyCheckOpen(true);
+        } else if (result.recommended_action === 'EMERGENCY_ALERT') {
+          handleTriggerEmergency(
+            'AUTOMATIC_VOICE_RISK',
+            'High sustained distress acoustic/voice confirmation'
+          );
+        }
+      } catch (err) {
+        console.error('Failed to evaluate live D2 voice evidence:', err);
+      } finally {
+        setIsEvaluating(false);
+      }
+    },
+    [activeSessionId]
+  );
 
   // Simulate D2 structured voice evidence handoff chunk
   const handleSimulateD2Chunk = async () => {
@@ -678,9 +741,9 @@ export default function DashboardPage() {
           voiceMonitoring={{
             label: 'Microphone',
             detail: isSafetyActive
-              ? 'Active · Continuous audio check (D2 interface)'
+              ? 'Active · Live 5s Whisper + IndicBERT check (D2)'
               : 'Standby · Voice analysis ready',
-            isMock: true,
+            isMock: false,
             active: isSafetyActive,
           }}
           locationMonitoring={{
@@ -692,6 +755,13 @@ export default function DashboardPage() {
             active: isSafetyActive,
           }}
           onToggle={handleToggleSafetyMode}
+        />
+
+        {/* D2 Real-Time Voice Intelligence Engine */}
+        <VoiceModuleContainer
+          isSafetyActive={isSafetyActive}
+          sessionId={activeSessionId || 'session_hershield_demo'}
+          onAnalysisComplete={handleVoiceAnalysisComplete}
         />
 
         {/* 3. Live Monitoring & Risk Status */}
