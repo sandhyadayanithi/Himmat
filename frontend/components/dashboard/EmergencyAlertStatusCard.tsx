@@ -2,34 +2,41 @@
 
 import React, { useState } from 'react';
 import {
-  AlertCircle,
+  AlertTriangle,
   BellRing,
   CheckCircle,
   Copy,
-  ExternalLink,
   MapPin,
-  PhoneCall,
   Radio,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import type { EmergencyAlertItem } from '@/types/hershield';
+import type { EmergencyAlertItem, LocationTelemetry } from '@/types/hershield';
 
 interface EmergencyAlertStatusCardProps {
   activeAlert: EmergencyAlertItem | null;
+  location?: LocationTelemetry | null;
+  identifiedAddress?: string | null;
   onResolveAlert: (alertId: string, notes?: string) => void;
   onTriggerManualSOS: () => void;
 }
 
 export function EmergencyAlertStatusCard({
   activeAlert,
+  location = null,
+  identifiedAddress = null,
   onResolveAlert,
   onTriggerManualSOS,
 }: EmergencyAlertStatusCardProps) {
   const [copiedLink, setCopiedLink] = useState(false);
   const [resolving, setResolving] = useState(false);
+
+  const hasValidLocation =
+    location !== null &&
+    Number.isFinite(location.latitude) &&
+    Number.isFinite(location.longitude);
 
   if (!activeAlert || activeAlert.status === 'RESOLVED') {
     return (
@@ -55,13 +62,29 @@ export function EmergencyAlertStatusCard({
         </div>
 
         <div className="p-4 rounded-md bg-light-surface-container-low border border-light-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
-          <div className="flex flex-col gap-1 max-w-prose">
+          <div className="flex flex-col gap-1.5 max-w-prose">
             <span className="font-title text-label-lg font-semibold text-light-on-surface">
               Manual Emergency Trigger
             </span>
             <p className="font-body text-body-md text-light-on-surface-variant">
-              In an immediate crisis, trigger instant dispatch to all trusted contacts and log location.
+              In an immediate crisis, trigger instant dispatch to all trusted contacts.
             </p>
+            {hasValidLocation ? (
+              <span className="inline-flex items-center gap-1.5 font-body text-label-sm text-on-success-tint">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  GPS location ready (±{Math.round(location.accuracy ?? 0)}m)
+                  {identifiedAddress ? ' · Street address will be attached' : ''}
+                </span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 font-body text-label-sm text-light-on-primary-container">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-pineapple-yellow" />
+                <span>
+                  Location unavailable — SOS will still dispatch without GPS coordinates
+                </span>
+              </span>
+            )}
           </div>
 
           <Button
@@ -146,13 +169,32 @@ export function EmergencyAlertStatusCard({
           </div>
 
           {/* Step 2: Location Broadcast */}
-          <div className="flex items-center gap-2 text-on-success-tint">
-            <CheckCircle className="w-4 h-4 shrink-0" />
-            <span>
-              GPS Coordinates locked ({activeAlert.latitude?.toFixed(4) ?? '28.6139'},{' '}
-              {activeAlert.longitude?.toFixed(4) ?? '77.2090'})
-            </span>
-          </div>
+          {activeAlert.latitude !== null &&
+          activeAlert.latitude !== undefined &&
+          activeAlert.longitude !== null &&
+          activeAlert.longitude !== undefined ? (
+            <div className="flex items-start gap-2 text-on-success-tint">
+              <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="flex flex-col">
+                <span>
+                  GPS Coordinates attached ({activeAlert.latitude.toFixed(5)},{' '}
+                  {activeAlert.longitude.toFixed(5)})
+                </span>
+                {activeAlert.address && (
+                  <span className="text-label-sm text-light-on-surface-variant">
+                    {activeAlert.address}
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-start gap-2 text-light-on-primary-container">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-pineapple-yellow" />
+              <span>
+                Location unavailable — SOS dispatched without GPS coordinates
+              </span>
+            </div>
+          )}
 
           {/* Step 3: Push & SMS Dispatched */}
           <div className="flex items-center gap-2 text-light-on-surface">

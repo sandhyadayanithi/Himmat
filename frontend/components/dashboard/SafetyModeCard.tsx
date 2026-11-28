@@ -13,6 +13,9 @@ interface SafetyModeCardProps {
   elapsedSeconds: number;
   voiceMonitoring: MonitoringStatus;
   locationMonitoring: MonitoringStatus;
+  canActivate?: boolean;
+  activationRequirementMessage?: string | null;
+  onEnableLocation?: () => void;
   onToggle: () => void;
 }
 
@@ -21,9 +24,13 @@ export function SafetyModeCard({
   elapsedSeconds,
   voiceMonitoring,
   locationMonitoring,
+  canActivate = true,
+  activationRequirementMessage = null,
+  onEnableLocation,
   onToggle,
 }: SafetyModeCardProps) {
   const isActive = status === 'active';
+  const isToggleDisabled = !isActive && !canActivate;
 
   return (
     <section aria-labelledby="safety-mode-heading">
@@ -57,7 +64,13 @@ export function SafetyModeCard({
               type="button"
               variant={isActive ? 'danger' : 'primary'}
               size="lg"
+              disabled={isToggleDisabled}
               onClick={onToggle}
+              title={
+                isToggleDisabled && activationRequirementMessage
+                  ? activationRequirementMessage
+                  : undefined
+              }
             >
               {isActive ? (
                 <>
@@ -71,6 +84,23 @@ export function SafetyModeCard({
                 </>
               )}
             </Button>
+
+            {isToggleDisabled && activationRequirementMessage && (
+              <div className="flex flex-wrap items-center justify-end gap-2 max-w-xs sm:text-right">
+                <span className="font-body text-label-sm text-light-on-surface-variant">
+                  {activationRequirementMessage}
+                </span>
+                {onEnableLocation && (
+                  <button
+                    type="button"
+                    onClick={onEnableLocation}
+                    className="font-body text-label-sm font-semibold text-light-on-surface underline hover:opacity-80 cursor-pointer"
+                  >
+                    Enable Live GPS
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

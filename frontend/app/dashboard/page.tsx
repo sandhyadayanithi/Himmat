@@ -9,7 +9,7 @@ import { WelcomeSection } from '@/components/dashboard/WelcomeSection';
 import { SafetyModeCard } from '@/components/dashboard/SafetyModeCard';
 import { StatsCard } from '@/components/dashboard/StatsCard';
 import { SafetyTips } from '@/components/dashboard/SafetyTips';
-import { LocationMapCard } from '@/components/dashboard/LocationMapCard';
+import { LocationMapCard, type GpsStatusState } from '@/components/dashboard/LocationMapCard';
 import { RiskMonitoringCard } from '@/components/dashboard/RiskMonitoringCard';
 import { DiscreetSafetyCheckModal } from '@/components/dashboard/DiscreetSafetyCheckModal';
 import { EmergencyAlertStatusCard } from '@/components/dashboard/EmergencyAlertStatusCard';
@@ -34,6 +34,13 @@ import {
   loadPersistedSession,
   savePersistedSession,
 } from '@/lib/session-db';
+import {
+  haversineDistanceMeters,
+  isValidCoordinates,
+  loadPersistedLocation,
+  savePersistedLocation,
+} from '@/lib/location-storage';
+import { reverseGeocodeDetailed } from '@/lib/geocoding';
 
 import type {
   DashboardStat,
@@ -75,23 +82,38 @@ export default function DashboardPage() {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [comingSoonFeature, setComingSoonFeature] = useState<string | null>(null);
 
-  // D3: Geolocation State
-  const [location, setLocation] = useState<LocationTelemetry | null>({
-    latitude: 28.6139,
-    longitude: 77.2090,
-    accuracy: 12.0,
-    altitude: 216.0,
-    speed: 0.0,
-    heading: null,
-    battery_level: 0.92,
-    timestamp: new Date().toISOString(),
-  });
+  // D3: Geolocation & Identified Address State (no hardcoded coordinates)
+  const [location, setLocation] = useState<LocationTelemetry | null>(null);
   const [trail, setTrail] = useState<LocationTelemetry[]>([]);
   const [locationPermission, setLocationPermission] = useState<PermissionStatusState>('prompt');
+  const [isLiveTracking, setIsLiveTracking] = useState<boolean>(false);
+  const [gpsStatus, setGpsStatus] = useState<GpsStatusState>('idle');
+  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [identifiedAddress, setIdentifiedAddress] = useState<string | null>(null);
+  const [addressUpdatedAt, setAddressUpdatedAt] = useState<string | null>(null);
+  const [isGeocoding, setIsGeocoding] = useState<boolean>(false);
+  const [geocodingError, setGeocodingError] = useState<string | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
   >('default');
   const watchIdRef = useRef<number | null>(null);
+  const isGeocodingRef = useRef<boolean>(false);
+  const lastGeocodedRef = useRef<{
+    latitude: number;
+    longitude: number;
+    timestampMs: number;
+  } | null>(null);
+  const locationSnapshotRef = useRef<{
+    location: LocationTelemetry | null;
+    trail: LocationTelemetry[];
+    identifiedAddress: string | null;
+    addressUpdatedAt: string | null;
+  }>({
+    location: null,
+    trail: [],
+    identifiedAddress: null,
+    addressUpdatedAt: null,
+  });
 
   // D3: Risk Evaluation State
   const [riskEvaluation, setRiskEvaluation] = useState<RiskEvaluationResult | null>({
@@ -114,9 +136,33 @@ export default function DashboardPage() {
   const [isSafetyCheckOpen, setIsSafetyCheckOpen] = useState<boolean>(false);
   const [activeAlert, setActiveAlert] = useState<EmergencyAlertItem | null>(null);
 
-  // Recover persisted active session from IndexedDB on mount
+  // Recover persisted active session & last known location on mount
   useEffect(() => {
     setUser(getMockSession());
+
+    // Restore last known valid GPS coordinates & identified address without overwriting
+    const persistedLoc = loadPersistedLocation();
+    if (persistedLoc) {
+      locationSnapshotRef.current = {
+        location: persistedLoc.location,
+        trail: persistedLoc.trail,
+        identifiedAddress: persistedLoc.identifiedAddress,
+        addressUpdatedAt: persistedLoc.addressUpdatedAt,
+      };
+      if (persistedLoc.geocodedCoords) {
+        lastGeocodedRef.current = {
+          latitude: persistedLoc.geocodedCoords.latitude,
+          longitude: persistedLoc.geocodedCoords.longitude,
+          timestampMs: persistedLoc.addressUpdatedAt
+            ? Date.parse(persistedLoc.addressUpdatedAt) || Date.now()
+            : Date.now(),
+        };
+      }
+      setLocation(persistedLoc.location);
+      setTrail(persistedLoc.trail);
+      setIdentifiedAddress(persistedLoc.identifiedAddress);
+      setAddressUpdatedAt(persistedLoc.addressUpdatedAt);
+    }
 
     // Check browser notification permission
     if (typeof window !== 'undefined' && 'Notification' in window) {
@@ -268,81 +314,64 @@ export default function DashboardPage() {
     };
   }, [safetyStatus]);
 
-  // Request browser location permission and start tracking
-  const startLocationWatch = useCallback((currentSessionId?: string) => {
-    if (typeof window === 'undefined' || !navigator.geolocation) {
-      setLocationPermission('unsupported');
-      return;
-    }
+  const performReverseGeocode = useCallback(
+    async (latitude: number, longitude: number, force = false) => {
+      if (!isValidCoordinates(latitude, longitude)) return;
+      if (isGeocodingRef.current) return;
 
-    const sessId = currentSessionId || activeSessionId || 'session_hershield_demo';
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocationPermission('granted');
-        const telemetry: LocationTelemetry = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-          altitude: pos.coords.altitude,
-          speed: pos.coords.speed,
-          heading: pos.coords.heading,
-          timestamp: new Date().toISOString(),
-        };
-        setLocation(telemetry);
-        setTrail((prev) => [...prev.slice(-40), telemetry]);
-
-        // Transmit to backend
-        apiClient.updateLocation({
-          session_id: sessId,
-          latitude: telemetry.latitude,
-          longitude: telemetry.longitude,
-          accuracy: telemetry.accuracy,
-          altitude: telemetry.altitude,
-          speed: telemetry.speed,
-          heading: telemetry.heading,
-        });
-      },
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
-          setLocationPermission('denied');
+      const last = lastGeocodedRef.current;
+      const hasAddress = Boolean(locationSnapshotRef.current.identifiedAddress);
+      if (!force && hasAddress && last) {
+        const movedMeters = haversineDistanceMeters(
+          last.latitude,
+          last.longitude,
+          latitude,
+          longitude
+        );
+        const elapsedMs = Date.now() - last.timestampMs;
+        if (movedMeters < 35 && elapsedMs < 45_000) {
+          return;
         }
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
+      }
 
-    if (watchIdRef.current !== null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-    }
+      isGeocodingRef.current = true;
+      setIsGeocoding(true);
+      setGeocodingError(null);
 
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const telemetry: LocationTelemetry = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-          altitude: pos.coords.altitude,
-          speed: pos.coords.speed,
-          heading: pos.coords.heading,
-          timestamp: new Date().toISOString(),
-        };
-        setLocation(telemetry);
-        setTrail((prev) => [...prev.slice(-40), telemetry]);
+      try {
+        const res = await reverseGeocodeDetailed(latitude, longitude);
+        if (res.ok && res.address) {
+          const nowIso = new Date().toISOString();
+          setIdentifiedAddress(res.address);
+          setAddressUpdatedAt(nowIso);
+          setGeocodingError(null);
+          lastGeocodedRef.current = {
+            latitude,
+            longitude,
+            timestampMs: Date.now(),
+          };
+          locationSnapshotRef.current.identifiedAddress = res.address;
+          locationSnapshotRef.current.addressUpdatedAt = nowIso;
 
-        apiClient.updateLocation({
-          session_id: sessId,
-          latitude: telemetry.latitude,
-          longitude: telemetry.longitude,
-          accuracy: telemetry.accuracy,
-          altitude: telemetry.altitude,
-          speed: telemetry.speed,
-          heading: telemetry.heading,
-        });
-      },
-      () => {},
-      { enableHighAccuracy: true, maximumAge: 5000 }
-    );
-  }, [activeSessionId]);
+          if (locationSnapshotRef.current.location) {
+            savePersistedLocation({
+              location: locationSnapshotRef.current.location,
+              trail: locationSnapshotRef.current.trail,
+              identifiedAddress: res.address,
+              addressUpdatedAt: nowIso,
+              geocodedCoords: { latitude, longitude },
+            });
+          }
+        } else {
+          setGeocodingError(res.error || 'Unable to identify street address');
+        }
+      } finally {
+        isGeocodingRef.current = false;
+        setIsGeocoding(false);
+      }
+    },
+    []
+  );
 
   // Stop location tracking
   const stopLocationWatch = useCallback(() => {
@@ -350,7 +379,151 @@ export default function DashboardPage() {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    setIsLiveTracking(false);
+    setGpsStatus((prev) => (prev === 'error' ? 'error' : 'idle'));
   }, []);
+
+  // Request browser location permission and start live GPS tracking
+  const startLocationWatch = useCallback(
+    (currentSessionId?: string) => {
+      if (typeof window === 'undefined' || !navigator.geolocation) {
+        setLocationPermission('unsupported');
+        setIsLiveTracking(false);
+        setGpsStatus('error');
+        setGpsError('Geolocation is not supported by this browser.');
+        return;
+      }
+
+      const sessId = currentSessionId || activeSessionId || 'session_hershield_demo';
+      setGpsStatus('acquiring');
+      setGpsError(null);
+
+      const handleValidPosition = (pos: GeolocationPosition) => {
+        const { latitude, longitude, accuracy, altitude, speed, heading } = pos.coords;
+        if (!isValidCoordinates(latitude, longitude)) {
+          return;
+        }
+
+        setLocationPermission('granted');
+        setIsLiveTracking(true);
+        setGpsStatus('active');
+        setGpsError(null);
+
+        const telemetry: LocationTelemetry = {
+          latitude,
+          longitude,
+          accuracy,
+          altitude,
+          speed,
+          heading,
+          timestamp: new Date().toISOString(),
+        };
+
+        const nextTrail = [...locationSnapshotRef.current.trail.slice(-39), telemetry];
+        locationSnapshotRef.current.location = telemetry;
+        locationSnapshotRef.current.trail = nextTrail;
+
+        setLocation(telemetry);
+        setTrail(nextTrail);
+
+        savePersistedLocation({
+          location: telemetry,
+          trail: nextTrail,
+          identifiedAddress: locationSnapshotRef.current.identifiedAddress,
+          addressUpdatedAt: locationSnapshotRef.current.addressUpdatedAt,
+          geocodedCoords: lastGeocodedRef.current
+            ? {
+                latitude: lastGeocodedRef.current.latitude,
+                longitude: lastGeocodedRef.current.longitude,
+              }
+            : null,
+        });
+
+        performReverseGeocode(latitude, longitude, false);
+
+        apiClient.updateLocation({
+          session_id: sessId,
+          latitude: telemetry.latitude,
+          longitude: telemetry.longitude,
+          accuracy: telemetry.accuracy,
+          altitude: telemetry.altitude,
+          speed: telemetry.speed,
+          heading: telemetry.heading,
+        });
+      };
+
+      const handlePositionError = (err: GeolocationPositionError) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocationPermission('denied');
+          setIsLiveTracking(false);
+          setGpsStatus('error');
+          setGpsError('Location permission denied.');
+          if (watchIdRef.current !== null) {
+            navigator.geolocation.clearWatch(watchIdRef.current);
+            watchIdRef.current = null;
+          }
+        } else if (err.code === err.POSITION_UNAVAILABLE) {
+          setGpsStatus('error');
+          setGpsError('GPS signal is currently unavailable.');
+        } else if (err.code === err.TIMEOUT) {
+          setGpsStatus('error');
+          setGpsError('Location request timed out.');
+        }
+      };
+
+      navigator.geolocation.getCurrentPosition(handleValidPosition, handlePositionError, {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 5000,
+      });
+
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        handleValidPosition,
+        handlePositionError,
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+      );
+    },
+    [activeSessionId, performReverseGeocode]
+  );
+
+  // Auto-start live GPS tracking if permission is already granted; clean up watch on unmount
+  useEffect(() => {
+    if (locationPermission === 'granted' && watchIdRef.current === null) {
+      startLocationWatch();
+    } else if (locationPermission === 'denied') {
+      stopLocationWatch();
+    }
+  }, [locationPermission, startLocationWatch, stopLocationWatch]);
+
+  useEffect(() => {
+    return () => {
+      if (watchIdRef.current !== null && typeof window !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+    };
+  }, []);
+
+  const hasValidLocation =
+    location !== null && isValidCoordinates(location.latitude, location.longitude);
+  const canActivateSafetyMode =
+    locationPermission === 'granted' && hasValidLocation && isLiveTracking;
+
+  const activationRequirementMessage = canActivateSafetyMode
+    ? null
+    : locationPermission === 'denied'
+    ? 'Location permission denied. Allow location in browser settings to activate Safety Mode.'
+    : locationPermission === 'unsupported'
+    ? 'Geolocation is unsupported in this browser. Safety Mode requires live GPS.'
+    : locationPermission !== 'granted'
+    ? 'Location permission is required to activate Safety Mode.'
+    : !isLiveTracking
+    ? 'Start live GPS tracking to activate Safety Mode.'
+    : 'Waiting for valid GPS coordinates...';
 
   // Request Appwrite push notifications via abstraction
   const handleRequestNotification = async () => {
@@ -372,6 +545,14 @@ export default function DashboardPage() {
   // Toggle Safety Mode (combining D1 session persistence and D3 location & risk)
   const handleToggleSafetyMode = async () => {
     if (safetyStatus === 'inactive') {
+      if (!canActivateSafetyMode) {
+        setComingSoonFeature(
+          activationRequirementMessage ||
+            'Enable location permission and live GPS tracking before activating Safety Mode.'
+        );
+        return;
+      }
+
       const nowIso = new Date().toISOString();
       let sessionId = `session_${Date.now()}`;
 
@@ -386,7 +567,6 @@ export default function DashboardPage() {
       setActiveSessionId(sessionId);
       setElapsedSeconds(0);
       setSafetyStatus('active');
-      startLocationWatch(sessionId);
 
       await savePersistedSession({
         sessionId,
@@ -406,7 +586,6 @@ export default function DashboardPage() {
         }
       }
 
-      stopLocationWatch();
       setActiveSessionId(null);
       setSafetyStatus('inactive');
       setElapsedSeconds(0);
@@ -552,23 +731,38 @@ export default function DashboardPage() {
     );
   };
 
-  // Emergency Alert Triggers
+  // Emergency Alert Triggers (Location-aware with safe fallback when location unavailable)
   const handleTriggerEmergency = async (
     triggerSource: string = 'MANUAL_SOS',
     notes: string = 'Manual SOS button activated'
   ) => {
     const currSess = activeSessionId || 'session_hershield_demo';
+    const locationAvailable = hasValidLocation && location !== null;
+    const finalNotes = locationAvailable
+      ? identifiedAddress
+        ? `${notes} (Location: ${identifiedAddress})`
+        : notes
+      : `${notes} — Location unavailable; SOS dispatched without GPS coordinates`;
+
     try {
       const alert = await apiClient.triggerAlert({
         session_id: currSess,
         severity: 'HIGH',
         trigger_source: triggerSource,
-        latitude: location?.latitude,
-        longitude: location?.longitude,
-        notes,
+        latitude: locationAvailable ? location.latitude : null,
+        longitude: locationAvailable ? location.longitude : null,
+        notes: finalNotes,
         idempotency_key: `sos_${currSess}_${Date.now()}`,
       });
-      setActiveAlert(alert);
+      setActiveAlert({
+        ...alert,
+        address: alert.address ?? (locationAvailable ? identifiedAddress : null),
+      });
+      if (!locationAvailable) {
+        setComingSoonFeature(
+          'SOS Alert dispatched! Note: GPS location was unavailable and could not be attached.'
+        );
+      }
       setRiskEvaluation((prev) =>
         prev
           ? {
@@ -675,6 +869,13 @@ export default function DashboardPage() {
         <SafetyModeCard
           status={safetyStatus}
           elapsedSeconds={elapsedSeconds}
+          canActivate={canActivateSafetyMode}
+          activationRequirementMessage={activationRequirementMessage}
+          onEnableLocation={
+            locationPermission !== 'denied' && locationPermission !== 'unsupported'
+              ? () => startLocationWatch()
+              : undefined
+          }
           voiceMonitoring={{
             label: 'Microphone',
             detail: isSafetyActive
@@ -685,11 +886,13 @@ export default function DashboardPage() {
           }}
           locationMonitoring={{
             label: 'GPS Geolocation & OpenStreetMap',
-            detail: isSafetyActive
-              ? `Live · ±${Math.round(location?.accuracy ?? 15)}m accuracy (D3)`
-              : 'Standby · Ready to track',
+            detail: isLiveTracking && hasValidLocation
+              ? `Live · ±${Math.round(location?.accuracy ?? 0)}m accuracy (D3)`
+              : hasValidLocation
+              ? 'Last known position restored · Enable live GPS'
+              : 'Standby · Waiting for GPS fix',
             isMock: false,
-            active: isSafetyActive,
+            active: isLiveTracking && hasValidLocation,
           }}
           onToggle={handleToggleSafetyMode}
         />
@@ -707,14 +910,27 @@ export default function DashboardPage() {
           location={location}
           trail={trail}
           permissionState={locationPermission}
-          isTracking={isSafetyActive}
+          isTracking={isLiveTracking}
+          gpsStatus={gpsStatus}
+          gpsError={gpsError}
+          identifiedAddress={identifiedAddress}
+          addressUpdatedAt={addressUpdatedAt}
+          isGeocoding={isGeocoding}
+          geocodingError={geocodingError}
           onRefreshLocation={() => startLocationWatch()}
           onRequestPermission={() => startLocationWatch()}
+          onRetryGeocoding={() => {
+            if (location && isValidCoordinates(location.latitude, location.longitude)) {
+              performReverseGeocode(location.latitude, location.longitude, true);
+            }
+          }}
         />
 
         {/* 5. Emergency Alert Status */}
         <EmergencyAlertStatusCard
           activeAlert={activeAlert}
+          location={location}
+          identifiedAddress={identifiedAddress}
           onResolveAlert={handleResolveAlert}
           onTriggerManualSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Manual SOS button clicked')}
         />
