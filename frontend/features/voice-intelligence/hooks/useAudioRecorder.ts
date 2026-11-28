@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { AudioRecorderState, VoiceAnalyzeResponse } from '../types/voice';
+import { AudioRecorderState, SupportedLanguage, VoiceAnalyzeResponse } from '../types/voice';
 import { getSupportedAudioMimeType } from '../utils/audioCodec';
 import { sendAudioChunkForAnalysis } from '../services/voiceApi';
 
@@ -9,6 +9,7 @@ interface UseAudioRecorderOptions {
   sessionId?: string;
   isSafetyActive: boolean;
   chunkDurationMs?: number; // e.g. 5000ms
+  language?: SupportedLanguage;
   onTranscriptReceived?: (res: VoiceAnalyzeResponse) => void;
   onError?: (err: Error) => void;
 }
@@ -17,6 +18,7 @@ export function useAudioRecorder({
   sessionId = 'session_mock_d1',
   isSafetyActive,
   chunkDurationMs = 5000,
+  language = 'auto',
   onTranscriptReceived,
   onError,
 }: UseAudioRecorderOptions) {
@@ -66,7 +68,8 @@ export function useAudioRecorder({
 
       try {
         setRecorderState('TRANSCRIBING');
-        const result = await sendAudioChunkForAnalysis(blob, sessionId, seq);
+        const langParam = language === 'auto' ? undefined : language;
+        const result = await sendAudioChunkForAnalysis(blob, sessionId, seq, langParam);
         setLastResponse(result);
         setRecorderState('COMPLETED');
         onTranscriptReceived?.(result);
@@ -83,7 +86,7 @@ export function useAudioRecorder({
         onError?.(new Error(errorMsg));
       }
     },
-    [sessionId, isSafetyActive, onTranscriptReceived, onError]
+    [sessionId, isSafetyActive, language, onTranscriptReceived, onError]
   );
 
   // Request explicit microphone permission

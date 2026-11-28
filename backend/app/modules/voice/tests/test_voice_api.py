@@ -12,8 +12,11 @@ def anyio_backend():
 
 
 @pytest.mark.anyio
-async def test_voice_analyze_success():
+async def test_voice_analyze_success(monkeypatch):
     """Test successful voice upload and analysis with mock STT."""
+    from app.modules.voice.config import voice_config
+    monkeypatch.setattr(voice_config, "stt_provider", "mock")
+
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # Create a dummy audio byte stream
@@ -33,10 +36,12 @@ async def test_voice_analyze_success():
 
         assert result["session_id"] == "session_test_123"
         assert "transcript" in result
-        assert result["processing_status"] == "transcribed"
+        assert result["processing_status"] == "completed"
         assert result["text_distress_score"] is None
         assert result["acoustic_distress_score"] is None
-        assert result["context_category"] == "unclassified"
+        assert result["context_category"] == "ASSERTIVE_BOUNDARY"
+        assert result["text_analysis"]["category"] == "ASSERTIVE_BOUNDARY"
+        assert "features" in result["acoustic_analysis"]
 
 
 @pytest.mark.anyio

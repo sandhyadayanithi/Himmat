@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
+import { SUPPORTED_LANGUAGES, SupportedLanguage } from '../types/voice';
 import { MicrophonePermission } from './MicrophonePermission';
 import { RecordingIndicator } from './RecordingIndicator';
 import { AudioProcessingStatus } from './AudioProcessingStatus';
@@ -18,6 +19,8 @@ export function VoiceModuleContainer({
   isSafetyActive,
   sessionId = 'session_mock_d1',
 }: VoiceModuleContainerProps) {
+  const [selectedLanguage, setSelectedLanguage] = useState<SupportedLanguage>('auto');
+
   const {
     recorderState,
     hasPermission,
@@ -30,6 +33,7 @@ export function VoiceModuleContainer({
     sessionId,
     isSafetyActive,
     chunkDurationMs: 5000,
+    language: selectedLanguage,
   });
 
   return (
@@ -47,11 +51,29 @@ export function VoiceModuleContainer({
           </div>
         </div>
 
-        <AudioProcessingStatus
-          state={recorderState}
-          interruptionReason={interruptionReason}
-          errorMessage={permissionError}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="voice-language-select" className="sr-only">
+            Voice recognition language
+          </label>
+          <select
+            id="voice-language-select"
+            value={selectedLanguage}
+            onChange={(e) => setSelectedLanguage(e.target.value as SupportedLanguage)}
+            className="text-xs font-body rounded border border-light-outline-variant bg-light-surface px-2 py-1 text-light-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
+          >
+            {SUPPORTED_LANGUAGES.map((lang) => (
+              <option key={lang.code} value={lang.code}>
+                {lang.label}
+              </option>
+            ))}
+          </select>
+
+          <AudioProcessingStatus
+            state={recorderState}
+            interruptionReason={interruptionReason}
+            errorMessage={permissionError}
+          />
+        </div>
       </div>
 
       {!hasPermission && (

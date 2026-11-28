@@ -1,0 +1,122 @@
+"""Acoustic feature extractor using librosa, numpy, and scipy."""
+
+import logging
+from typing import Optional
+import numpy as np
+from app.modules.voice.schemas import AcousticFeaturesSchema
+
+logger = logging.getLogger(__name__)
+
+
+class AcousticFeatureExtractor:
+    """
+    Extracts fundamental acoustic features from raw speech audio.
+    Computes:
+    - Fundamental frequency (F0 / pitch) statistics
+    - Root mean square (RMS) energy
+    - Zero-crossing rate (ZCR)
+    - Spectral centroid
+    - Speech duration
+    """
+
+    def __init__(self, sample_rate: int = 16000):
+        self.sample_rate = sample_rate
+
+    def extract_features(self, audio_path: str) -> AcousticFeaturesSchema:
+        """
+        Load audio from audio_path and extract normalized acoustic features.
+        Returns AcousticFeaturesSchema with nulls on unvoiced or failed segments.
+        Supports automatic ffmpeg/soundfile fallback for WebM/Opus audio from browsers.
+        """
+        try:
+            import librosa
+            import soundfile as sf
+            import subprocess
+            import tempfile
+            import os
+
+            load_target = audio_path
+            temp_wav = None
+
+            # Browser WebM / Opus often lacks direct libsndfile support on Windows.
+            # Convert to temporary WAV using FFmpeg if needed.
+            if audio_path.lower().endswith(('.webm', '.ogg', '.m4a', '.mp4')):
+                try:
+                    temp_wav_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+                    temp_wav = temp_wav_file.name
+                    temp_wav_file.close()
+
+                    # Run ffmpeg conversion
+                    cmd = [
+                        "ffmpeg", "-y", "-i", audio_path,
+                        "-vn", "-ar", str(self.sample_rate), "-ac", "1",
+                        temp_wav
+                    ]
+                    res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if res.returncode == 0 and os.path.exists(temp_wav) and os.path.getsize(temp_wav) > 44:
+                        load_target = temp_wav
+                except Exception as conv_err:
+                    logger.debug(f"FFmpeg conversion skipped/failed: {conv_err}")
+
+            try:
+                # Load audio at consistent sample rate (mono)
+                y, sr = librosa.load(load_target, sr=self.sample_rate, mono=True)
+            finally:
+                if temp_wav and os.path.exists(temp_wav):
+                    try:
+                        os.remove(temp_wav)
+                    except OSError:
+                        pass
+            if y is None or len(y) == 0:
+                logger.warning(f"Audio file at {audio_path} is empty.")
+                return AcousticFeaturesSchema()
+
+            duration = float(librosa.get_duration(y=y, sr=sr))
+
+            # 1. Fundamental frequency (F0 / Pitch) via librosa piptrack / yin
+            mean_pitch: Optional[float] = None
+            pitch_variation: Optional[float] = None
+            try:
+                # Use pyin for reliable probabilistic pitch tracking in voice ranges (65Hz - 400Hz)
+                f0, voiced_flag, voiced_probs = librosa.pyin(
+                    y,
+                    fmin=librosa.note_to_hz('C2'),
+                    fmax=librosa.note_to_hz('C6'),
+                    sr=sr,
+                    frame_length=2048
+                )
+                valid_f0 = f0[voiced_flag & ~np.isnan(f0)]
+                if len(valid_f0) > 0:
+                    mean_pitch = float(np.mean(valid_f0))
+                    pitch_variation = float(np.std(valid_f0))
+            except Exception as e:
+                logger.warning(f"Pitch extraction encountered error: {e}")
+
+            # 2. RMS Energy
+            rms = librosa.feature.rms(y=y)
+            mean_rms = float(np.mean(rms)) if rms.size > 0 else None
+
+            # 3. Zero-Crossing Rate (ZCR)
+            zcr = librosa.feature.zero_crossing_rate(y)
+            mean_zcr = float(np.mean(zcr)) if zcr.size > 0 else None
+
+            # 4. Spectral Centroid
+            spectral_centroids = librosa.feature.spectral_centroid(y=y, sr=sr)
+            mean_spectral_centroid = (
+                float(np.mean(spectral_centroids))
+                if spectral_centroids.size > 0
+                else None
+            )
+
+            return AcousticFeaturesSchema(
+                mean_pitch=round(mean_pitch, 2) if mean_pitch is not None else None,
+                pitch_variation=round(pitch_variation, 2) if pitch_variation is not None else None,
+                rms_energy=round(mean_rms, 4) if mean_rms is not None else None,
+                zero_crossing_rate=round(mean_zcr, 4) if mean_zcr is not None else None,
+                speech_duration=round(duration, 2) if duration is not None else None,
+                spectral_centroid_mean=round(mean_spectral_centroid, 2) if mean_spectral_centroid is not None else None,
+            )
+
+        except Exception as e:
+            logger.error(f"Acoustic feature extraction failed for {audio_path}: {e}")
+            return AcousticFeaturesSchema()

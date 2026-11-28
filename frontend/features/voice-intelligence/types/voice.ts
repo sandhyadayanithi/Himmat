@@ -9,6 +9,18 @@ export type AudioRecorderState =
   | 'ERROR'
   | 'INTERRUPTED';
 
+export type SupportedLanguage = 'auto' | 'en' | 'hi' | 'ta' | 'te' | 'ml' | 'kn';
+
+export const SUPPORTED_LANGUAGES: { code: SupportedLanguage; label: string }[] = [
+  { code: 'auto', label: 'Auto (EN / HI / TA / TE / ML / KN)' },
+  { code: 'en', label: 'English' },
+  { code: 'hi', label: 'Hindi (हिन्दी)' },
+  { code: 'ta', label: 'Tamil (தமிழ்)' },
+  { code: 'te', label: 'Telugu (తెలుగు)' },
+  { code: 'ml', label: 'Malayalam (മലയാളം)' },
+  { code: 'kn', label: 'Kannada (ಕನ್ನಡ)' },
+];
+
 export interface AcousticFeatures {
   mean_pitch: number | null;
   pitch_variation: number | null;

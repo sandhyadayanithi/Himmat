@@ -1,7 +1,15 @@
 """Voice intelligence module configuration."""
 
 import os
+from pathlib import Path
+from dotenv import load_dotenv
 from pydantic import BaseModel, Field
+
+# Ensure backend/.env is loaded into os.environ before reading voice settings
+_BACKEND_DIR = Path(__file__).resolve().parents[3]
+_ENV_FILE = _BACKEND_DIR / ".env"
+if _ENV_FILE.exists():
+    load_dotenv(_ENV_FILE, override=False)
 
 
 class VoiceConfig(BaseModel):
@@ -32,6 +40,16 @@ class VoiceConfig(BaseModel):
         ]
     )
     chunk_duration_seconds: int = 5
+    supported_languages: dict[str, str] = Field(
+        default={
+            "en": "English",
+            "hi": "Hindi",
+            "ta": "Tamil",
+            "te": "Telugu",
+            "ml": "Malayalam",
+            "kn": "Kannada",
+        }
+    )
 
 
 voice_config = VoiceConfig()
