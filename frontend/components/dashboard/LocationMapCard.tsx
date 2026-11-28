@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Compass,
   Crosshair,
@@ -33,6 +33,19 @@ export function LocationMapCard({
   onRequestPermission,
 }: LocationMapCardProps) {
   const [mapZoom, setMapZoom] = useState<number>(16);
+  const [formattedFixTime, setFormattedFixTime] = useState<string>('');
+
+  useEffect(() => {
+    if (location?.timestamp) {
+      try {
+        setFormattedFixTime(new Date(location.timestamp).toLocaleTimeString());
+      } catch {
+        setFormattedFixTime('Fix acquired');
+      }
+    } else {
+      setFormattedFixTime('Awaiting fix');
+    }
+  }, [location?.timestamp]);
 
   // Telemetry formatting
   const lat = location?.latitude ?? 28.6139;
@@ -207,8 +220,8 @@ export function LocationMapCard({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] font-body text-light-on-surface-variant pt-1 border-t border-light-outline-variant">
         <span>
           Latest GPS fix:{' '}
-          <span className="font-mono text-light-on-surface">
-            {location?.timestamp ? new Date(location.timestamp).toLocaleTimeString() : 'Awaiting fix'}
+          <span className="font-mono text-light-on-surface" suppressHydrationWarning>
+            {formattedFixTime || (location?.timestamp ? 'Fix acquired' : 'Awaiting fix')}
           </span>{' '}
           (Sharing: {isTracking ? 'Active' : 'Standby'})
         </span>

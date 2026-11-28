@@ -33,7 +33,7 @@ export function WelcomeSection() {
 
       <div className="inline-flex items-center gap-gutter-sm px-3.5 py-2 rounded-md bg-light-surface-container-low border border-light-outline-variant self-start sm:self-auto">
         <Calendar className="w-4 h-4 text-light-on-surface-variant" aria-hidden="true" />
-        <time className="font-body text-label-md text-light-on-surface tabular-nums">
+        <time className="font-body text-label-md text-light-on-surface tabular-nums" suppressHydrationWarning>
           {dateLabel}
         </time>
       </div>

@@ -59,6 +59,18 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await getFirebaseIdToken();
   const headers = new Headers(init.headers);
   headers.set('Content-Type', 'application/json');
+
+  // Skip roundtrip when accessing protected endpoints without an active Firebase token
+  const isAuthRequired =
+    path.startsWith('/api/v1/users') ||
+    path.startsWith('/api/v1/contacts') ||
+    path.startsWith('/api/v1/sessions') ||
+    path.startsWith('/api/v1/auth/register');
+
+  if (isAuthRequired && !token) {
+    throw new Error('Unauthenticated: No Firebase ID token available. Using local/mock session.');
+  }
+
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
