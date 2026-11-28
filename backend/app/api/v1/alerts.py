@@ -1,0 +1,72 @@
+"""Emergency alert management and notification history endpoints."""
+
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, Header
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.schemas.alert import (
+    AlertCreateRequest,
+    AlertResponse,
+    AlertListResponse,
+    AlertResolveRequest,
+)
+from app.services.alert_service import alert_service
+
+router = APIRouter(prefix="/alerts", tags=["Emergency Alerts"])
+
+
+@router.post(
+    "",
+    response_model=AlertResponse,
+    summary="Trigger emergency alert and dispatch FCM notifications",
+)
+def create_alert(
+    request: AlertCreateRequest,
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+) -> AlertResponse:
+    """Dispatches emergency notifications to trusted contacts and persists the alert.
+
+    Guarantees idempotency via `Idempotency-Key` header or request body key,
+    and applies cooldown deduplication to prevent flooding contacts.
+    """
+    if idempotency_key and not request.idempotency_key:
+        request.idempotency_key = idempotency_key
+
+    try:
+        return alert_service.create_emergency_alert(request, db=db)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to create alert: {str(exc)}")
+
+
+@router.get(
+    "",
+    response_model=AlertListResponse,
+    summary="Retrieve alert events log",
+)
+def get_alerts(
+    session_id: Optional[str] = Query(None, description="Filter by session ID"),
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> AlertListResponse:
+    """Fetch history of emergency alerts and delivery logs."""
+    return alert_service.get_alerts(session_id=session_id, db=db, limit=limit)
+
+
+@router.post(
+    "/resolve",
+    response_model=AlertResponse,
+    summary="Resolve an active emergency alert",
+)
+def resolve_alert(
+    request: AlertResolveRequest,
+    db: Session = Depends(get_db),
+) -> AlertResponse:
+    """Mark an alert safe and notify contacts."""
+    resolved = alert_service.resolve_alert(
+        alert_id=request.alert_id, notes=request.notes or "User confirmed safe", db=db
+    )
+    if not resolved:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    return resolved
