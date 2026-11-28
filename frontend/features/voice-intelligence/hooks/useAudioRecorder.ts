@@ -33,6 +33,7 @@ export function useAudioRecorder({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunkSequenceRef = useRef<number>(0);
   const activeIntervalRef = useRef<number | null>(null);
+  const isUploadingRef = useRef<boolean>(false);
 
   // Stop recording and cleanup tracks
   const stopRecording = useCallback(() => {
@@ -61,8 +62,9 @@ export function useAudioRecorder({
   // Process a captured slice of audio
   const handleAudioChunk = useCallback(
     async (blob: Blob) => {
-      if (!blob || blob.size < 100) return;
+      if (!blob || blob.size < 100 || isUploadingRef.current) return;
 
+      isUploadingRef.current = true;
       const seq = chunkSequenceRef.current++;
       setRecorderState('UPLOADING');
 
@@ -70,20 +72,30 @@ export function useAudioRecorder({
         setRecorderState('TRANSCRIBING');
         const langParam = language === 'auto' ? undefined : language;
         const result = await sendAudioChunkForAnalysis(blob, sessionId, seq, langParam);
-        setLastResponse(result);
-        setRecorderState('COMPLETED');
-        onTranscriptReceived?.(result);
 
-        // Resume RECORDING state if safety mode remains active
-        if (isSafetyActive) {
-          setTimeout(() => {
-            setRecorderState((prev) => (prev === 'COMPLETED' ? 'RECORDING' : prev));
-          }, 1000);
-        }
+        // Preserve previous non-empty transcript on silent chunks so UI does not flicker blank
+        setLastResponse((prev) => {
+          if (!result.transcript?.trim() && prev?.transcript?.trim()) {
+            return {
+              ...result,
+              transcript: prev.transcript,
+              detected_language: prev.detected_language,
+              text_analysis: prev.text_analysis,
+              context_category: prev.context_category,
+              analysis_confidence: prev.analysis_confidence,
+            };
+          }
+          return result;
+        });
+
+        setRecorderState(isSafetyActive ? 'RECORDING' : 'COMPLETED');
+        onTranscriptReceived?.(result);
       } catch (err: unknown) {
         const errorMsg = err instanceof Error ? err.message : 'Upload failed';
         setRecorderState('ERROR');
         onError?.(new Error(errorMsg));
+      } finally {
+        isUploadingRef.current = false;
       }
     },
     [sessionId, isSafetyActive, language, onTranscriptReceived, onError]

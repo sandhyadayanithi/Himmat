@@ -65,21 +65,53 @@ class VoiceService:
         valid_session_id = validate_session_id(session_id)
         valid_language = validate_language(language)
         temp_path = None
+        decoded_wav_path = None
 
         try:
             temp_path, _ = await validate_and_save_temporary_audio(audio_file)
 
+            # Decode browser container (webm/ogg/m4a) to 16kHz mono WAV once for both Whisper & Librosa
+            analysis_path = temp_path
+            if temp_path.lower().endswith((".webm", ".ogg", ".m4a", ".mp4")):
+                import subprocess
+                import tempfile
+                import os
+
+                wav_tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+                decoded_wav_path = wav_tmp.name
+                wav_tmp.close()
+
+                res = subprocess.run(
+                    [
+                        "ffmpeg", "-y", "-i", temp_path,
+                        "-vn", "-ar", "16000", "-ac", "1",
+                        decoded_wav_path,
+                    ],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                if res.returncode == 0 and os.path.exists(decoded_wav_path) and os.path.getsize(decoded_wav_path) > 44:
+                    analysis_path = decoded_wav_path
+
             # 1. Speech-to-Text Transcription
             provider = self.get_provider()
-            stt_result = await provider.transcribe(temp_path, language=valid_language)
+            stt_result = await provider.transcribe(analysis_path, language=valid_language)
             transcript = stt_result.transcript
             detected_language = stt_result.detected_language
 
-            # 2. Contextual NLP Classification (IndicBERT / Contextual Head)
-            text_analysis: TextAnalysisSchema = self.nlp_classifier.classify(transcript)
+            # 2. Contextual NLP Classification (skip heavy model if silent/empty)
+            if transcript and transcript.strip():
+                text_analysis: TextAnalysisSchema = self.nlp_classifier.classify(transcript)
+            else:
+                text_analysis = TextAnalysisSchema(
+                    category="UNKNOWN",
+                    distress_score=None,
+                    confidence=0.5,
+                    model_status="indicbert_experimental",
+                )
 
             # 3. Acoustic Feature Extraction (librosa)
-            features: AcousticFeaturesSchema = self.acoustic_extractor.extract_features(temp_path)
+            features: AcousticFeaturesSchema = self.acoustic_extractor.extract_features(analysis_path)
             acoustic_analysis = AcousticAnalysisSchema(
                 features=features,
                 distress_score=None,  # No fabricated score without trained acoustic distress weights
@@ -104,6 +136,7 @@ class VoiceService:
             )
         finally:
             cleanup_temporary_file(temp_path)
+            cleanup_temporary_file(decoded_wav_path)
 
 
 voice_service = VoiceService()

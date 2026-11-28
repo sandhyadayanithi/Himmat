@@ -183,18 +183,8 @@ class Settings(BaseSettings):
 
     @property
     def resolved_firebase_credentials_path(self) -> Path:
-        for candidate in [
-            self.FIREBASE_CREDENTIALS_JSON_PATH,
-            self.firebase_credentials_path,
-            "firebase_service_account.json",
-            "firebase-service-account.json",
-        ]:
-            if candidate:
-                p = Path(candidate)
-                resolved = p if p.is_absolute() else BACKEND_DIR / p
-                if resolved.exists():
-                    return resolved
-        return BACKEND_DIR / "firebase_service_account.json"
+        path = Path(self.firebase_credentials_path)
+        return path if path.is_absolute() else BACKEND_DIR / path
 
 
 @lru_cache

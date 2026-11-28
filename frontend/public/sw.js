@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hershield-shell-v3';
+const CACHE_NAME = 'hershield-shell-v2';
 const SHELL_URLS = ['/auth', '/dashboard', '/contacts', '/profile', '/manifest.json', '/icons/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -24,11 +24,6 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
-
-  // Do not intercept Next.js static assets, HMR, hot updates, or API routes
-  if (url.pathname.startsWith('/_next/') || url.pathname.startsWith('/api/')) {
-    return;
-  }
 
   event.respondWith(
     fetch(event.request).catch(() => caches.match(event.request))
