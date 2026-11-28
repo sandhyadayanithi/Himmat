@@ -50,8 +50,11 @@ export function VoiceAnalysisResult({ response }: VoiceAnalysisResultProps) {
         </div>
         <div className="font-mono text-[11px] text-light-on-surface flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
           <span>Pitch: {acousticAnalysis?.features.mean_pitch ? `${Math.round(acousticAnalysis.features.mean_pitch)} Hz` : 'N/A'}</span>
-          <span>RMS: {acousticAnalysis?.features.rms_energy ? acousticAnalysis.features.rms_energy.toFixed(3) : 'N/A'}</span>
-          <span>ZCR: {acousticAnalysis?.features.zero_crossing_rate ? acousticAnalysis.features.zero_crossing_rate.toFixed(3) : 'N/A'}</span>
+          <span>RMS: {acousticAnalysis?.features.rms_energy !== null && acousticAnalysis?.features.rms_energy !== undefined ? acousticAnalysis.features.rms_energy.toFixed(3) : 'N/A'}</span>
+          <span>ZCR: {acousticAnalysis?.features.zero_crossing_rate !== null && acousticAnalysis?.features.zero_crossing_rate !== undefined ? acousticAnalysis.features.zero_crossing_rate.toFixed(3) : 'N/A'}</span>
+          {acousticAnalysis?.features.speech_activity_ratio !== null && acousticAnalysis?.features.speech_activity_ratio !== undefined && (
+            <span>Activity: {Math.round(acousticAnalysis.features.speech_activity_ratio * 100)}%</span>
+          )}
         </div>
         <p className="text-[10px] text-light-on-surface-variant flex items-center gap-1">
           <Cpu className="w-3 h-3" />

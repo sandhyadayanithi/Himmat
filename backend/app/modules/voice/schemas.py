@@ -10,9 +10,11 @@ class AcousticFeaturesSchema(BaseModel):
 
     mean_pitch: Optional[float] = Field(None, description="Mean fundamental frequency (F0) in Hz")
     pitch_variation: Optional[float] = Field(None, description="Standard deviation of pitch in Hz")
-    rms_energy: Optional[float] = Field(None, description="Root mean square energy")
-    zero_crossing_rate: Optional[float] = Field(None, description="Mean zero crossing rate")
+    rms_energy: Optional[float] = Field(None, description="Root mean square energy over active speech")
+    energy_variation: Optional[float] = Field(None, description="Standard deviation of RMS energy across frames")
+    zero_crossing_rate: Optional[float] = Field(None, description="Mean zero crossing rate over active speech")
     speech_duration: Optional[float] = Field(None, description="Audio duration in seconds")
+    speech_activity_ratio: Optional[float] = Field(None, description="Ratio of active speech frames (0.0 to 1.0)")
     spectral_centroid_mean: Optional[float] = Field(None, description="Mean spectral centroid in Hz")
 
 

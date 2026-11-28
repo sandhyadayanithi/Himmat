@@ -27,6 +27,9 @@ def test_acoustic_feature_extractor():
         assert features.speech_duration is not None
         assert abs(features.speech_duration - 1.0) < 0.2
         assert features.rms_energy is not None
+        assert features.energy_variation is not None
+        assert features.speech_activity_ratio is not None
+        assert features.speech_activity_ratio > 0.5
         assert features.zero_crossing_rate is not None
         assert features.spectral_centroid_mean is not None
         if features.mean_pitch is not None:

@@ -73,52 +73,65 @@ class AcousticFeatureExtractor:
 
             duration = float(librosa.get_duration(y=y, sr=sr))
 
-            # 1. RMS Energy (computed first to gate pitch on voiced/active frames)
+            # 1. RMS Energy & Active Speech Mask (isolates active speech from silence)
             rms = librosa.feature.rms(y=y)
             rms_frames = rms[0] if rms.size > 0 else np.array([])
-            mean_rms = float(np.mean(rms_frames)) if rms_frames.size > 0 else None
+            active_mask = rms_frames > 0.005 if rms_frames.size > 0 else np.array([], dtype=bool)
+            speech_activity_ratio = (
+                float(np.mean(active_mask)) if active_mask.size > 0 else 0.0
+            )
+            active_rms = rms_frames[active_mask] if np.any(active_mask) else rms_frames
+            mean_rms = float(np.mean(active_rms)) if active_rms.size > 0 else None
+            energy_variation = float(np.std(active_rms)) if active_rms.size > 0 else None
 
-            # 2. Fundamental frequency (F0 / Pitch) via fast librosa.yin gated by energy
+            # 2. Fundamental frequency (F0 / Pitch) via fast librosa.yin + median smoothing
             mean_pitch: Optional[float] = None
             pitch_variation: Optional[float] = None
             try:
+                from scipy.signal import medfilt
+
                 f0 = librosa.yin(
                     y,
-                    fmin=float(librosa.note_to_hz('C2')),
-                    fmax=float(librosa.note_to_hz('C6')),
+                    fmin=75.0,
+                    fmax=450.0,
                     sr=sr,
                     frame_length=2048,
                 )
-                # Keep frames with sufficient energy and valid human vocal pitch range (65Hz - 450Hz)
                 if rms_frames.size == f0.size:
-                    valid_mask = (~np.isnan(f0)) & (f0 >= 65.0) & (f0 <= 450.0) & (rms_frames > 0.005)
+                    valid_mask = (~np.isnan(f0)) & (f0 >= 75.0) & (f0 <= 450.0) & active_mask
                 else:
-                    valid_mask = (~np.isnan(f0)) & (f0 >= 65.0) & (f0 <= 450.0)
+                    valid_mask = (~np.isnan(f0)) & (f0 >= 75.0) & (f0 <= 450.0)
                 valid_f0 = f0[valid_mask]
+                if len(valid_f0) >= 3:
+                    valid_f0 = medfilt(valid_f0, kernel_size=3)
                 if len(valid_f0) > 0:
                     mean_pitch = float(np.mean(valid_f0))
                     pitch_variation = float(np.std(valid_f0))
             except Exception as e:
                 logger.warning(f"Pitch extraction encountered error: {e}")
 
-            # 3. Zero-Crossing Rate (ZCR)
+            # 3. Zero-Crossing Rate (ZCR) over active frames
             zcr = librosa.feature.zero_crossing_rate(y)
-            mean_zcr = float(np.mean(zcr)) if zcr.size > 0 else None
+            zcr_frames = zcr[0] if zcr.size > 0 else np.array([])
+            if zcr_frames.size == active_mask.size and np.any(active_mask):
+                zcr_frames = zcr_frames[active_mask]
+            mean_zcr = float(np.mean(zcr_frames)) if zcr_frames.size > 0 else None
 
-            # 4. Spectral Centroid
+            # 4. Spectral Centroid over active frames
             spectral_centroids = librosa.feature.spectral_centroid(y=y, sr=sr)
-            mean_spectral_centroid = (
-                float(np.mean(spectral_centroids))
-                if spectral_centroids.size > 0
-                else None
-            )
+            sc_frames = spectral_centroids[0] if spectral_centroids.size > 0 else np.array([])
+            if sc_frames.size == active_mask.size and np.any(active_mask):
+                sc_frames = sc_frames[active_mask]
+            mean_spectral_centroid = float(np.mean(sc_frames)) if sc_frames.size > 0 else None
 
             return AcousticFeaturesSchema(
                 mean_pitch=round(mean_pitch, 2) if mean_pitch is not None else None,
                 pitch_variation=round(pitch_variation, 2) if pitch_variation is not None else None,
                 rms_energy=round(mean_rms, 4) if mean_rms is not None else None,
+                energy_variation=round(energy_variation, 4) if energy_variation is not None else None,
                 zero_crossing_rate=round(mean_zcr, 4) if mean_zcr is not None else None,
                 speech_duration=round(duration, 2) if duration is not None else None,
+                speech_activity_ratio=round(speech_activity_ratio, 2),
                 spectral_centroid_mean=round(mean_spectral_centroid, 2) if mean_spectral_centroid is not None else None,
             )
 
