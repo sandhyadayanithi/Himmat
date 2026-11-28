@@ -56,9 +56,9 @@ export default function ContactsPage() {
     if (!auth) return;
 
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (!fbUser) return;
-      setUser(createUserFromAuth(fbUser.email || MOCK_USER.email, fbUser.displayName || undefined));
       try {
+        if (!fbUser) return;
+        setUser(createUserFromAuth(fbUser.email || MOCK_USER.email, fbUser.displayName || undefined));
         const list = await apiClient.listContacts();
         if (list.length > 0) {
           setContacts(list.map(toContactItem));

@@ -24,13 +24,21 @@ export function getFirebaseApp(): FirebaseApp | null {
   if (typeof window === 'undefined' || !isFirebaseConfigured()) {
     return null;
   }
-  return getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  try {
+    return getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  } catch {
+    return null;
+  }
 }
 
 export function getFirebaseAuth(): Auth | null {
   const app = getFirebaseApp();
   if (!app) return null;
-  return getAuth(app);
+  try {
+    return getAuth(app);
+  } catch {
+    return null;
+  }
 }
 
 export function getGoogleAuthProvider(): GoogleAuthProvider {
@@ -40,7 +48,11 @@ export function getGoogleAuthProvider(): GoogleAuthProvider {
 }
 
 export async function getFirebaseIdToken(): Promise<string | null> {
-  const auth = getFirebaseAuth();
-  if (!auth?.currentUser) return null;
-  return auth.currentUser.getIdToken();
+  try {
+    const auth = getFirebaseAuth();
+    if (!auth?.currentUser) return null;
+    return await auth.currentUser.getIdToken();
+  } catch {
+    return null;
+  }
 }

@@ -65,17 +65,19 @@ export default function DashboardPage() {
   useEffect(() => {
     setUser(getMockSession());
 
-    loadPersistedSession().then((saved) => {
-      if (saved && saved.status === 'active' && saved.startedAt) {
-        const startedMs = Date.parse(saved.startedAt);
-        const recoveredSeconds = Number.isNaN(startedMs)
-          ? 0
-          : Math.max(0, Math.floor((Date.now() - startedMs) / 1000));
-        setActiveSessionId(saved.sessionId);
-        setSafetyStatus('active');
-        setElapsedSeconds(recoveredSeconds);
-      }
-    });
+    loadPersistedSession()
+      .then((saved) => {
+        if (saved && saved.status === 'active' && saved.startedAt) {
+          const startedMs = Date.parse(saved.startedAt);
+          const recoveredSeconds = Number.isNaN(startedMs)
+            ? 0
+            : Math.max(0, Math.floor((Date.now() - startedMs) / 1000));
+          setActiveSessionId(saved.sessionId);
+          setSafetyStatus('active');
+          setElapsedSeconds(recoveredSeconds);
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   // Sync authenticated Firebase user + backend profile/contacts/sessions
