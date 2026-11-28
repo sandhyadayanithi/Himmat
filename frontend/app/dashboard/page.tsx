@@ -126,16 +126,32 @@ export default function DashboardPage() {
     }
 
     // Check geolocation permission state without prompt
+    let permStatus: PermissionStatus | null = null;
+    const handlePermChange = () => {
+      try {
+        if (permStatus?.state) {
+          setLocationPermission(permStatus.state as PermissionStatusState);
+        }
+      } catch {
+        // Safe fallback
+      }
+    };
+
     if (
       typeof navigator !== 'undefined' &&
       'permissions' in navigator &&
-      navigator.permissions?.query
+      typeof navigator.permissions?.query === 'function'
     ) {
       navigator.permissions
         .query({ name: 'geolocation' })
         .then((status) => {
+          permStatus = status;
           setLocationPermission(status.state as PermissionStatusState);
-          status.onchange = () => setLocationPermission(status.state as PermissionStatusState);
+          if (status.addEventListener) {
+            status.addEventListener('change', handlePermChange);
+          } else {
+            status.onchange = handlePermChange;
+          }
         })
         .catch(() => {
           setLocationPermission('prompt');
@@ -157,6 +173,16 @@ export default function DashboardPage() {
         }
       })
       .catch(() => undefined);
+
+    return () => {
+      if (permStatus) {
+        if (permStatus.removeEventListener) {
+          permStatus.removeEventListener('change', handlePermChange);
+        } else {
+          permStatus.onchange = null;
+        }
+      }
+    };
   }, []);
 
   // Sync authenticated Firebase user + backend profile/contacts/sessions

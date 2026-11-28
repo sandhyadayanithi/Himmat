@@ -92,8 +92,18 @@ export class AppwritePushProvider implements INotificationProvider {
     }
 
     try {
-      // 1. Ensure Service Worker registration is ready
-      const registration = await navigator.serviceWorker.ready;
+      // 1. Ensure Service Worker registration is ready (with timeout to avoid hanging in dev)
+      let registration: ServiceWorkerRegistration | null = null;
+      if ('serviceWorker' in navigator) {
+        try {
+          registration = await Promise.race([
+            navigator.serviceWorker.ready,
+            new Promise<null>((res) => setTimeout(() => res(null), 1000)),
+          ]);
+        } catch {
+          registration = null;
+        }
+      }
 
       // 2. If Appwrite is configured with real project ID and provider
       if (isAppwriteConfigured()) {

@@ -5,6 +5,17 @@ import { MapContainer, TileLayer, Marker, Circle, Polyline, Popup, useMap } from
 import L from 'leaflet';
 import type { LocationTelemetry } from '@/types/hershield';
 
+// Configure Leaflet default asset URLs to avoid missing marker icons and relative path failures
+if (typeof window !== 'undefined' && L.Icon && L.Icon.Default) {
+  delete (L.Icon.Default.prototype as any)._getIconUrl;
+  L.Icon.Default.mergeOptions({
+    iconRetinaUrl: '/images/marker-icon-2x.png',
+    iconUrl: '/images/marker-icon.png',
+    shadowUrl: '/images/marker-shadow.png',
+    imagePath: '/',
+  });
+}
+
 interface OpenStreetMapProps {
   location: LocationTelemetry | null;
   trail?: LocationTelemetry[];
@@ -25,7 +36,19 @@ function MapRecenter({
   const [lat, lng] = center;
 
   useEffect(() => {
-    map.setView([lat, lng], zoom, { animate: true });
+    if (!map) return;
+    try {
+      const current = map.getCenter();
+      if (
+        Math.abs(current.lat - lat) > 0.0001 ||
+        Math.abs(current.lng - lng) > 0.0001 ||
+        map.getZoom() !== zoom
+      ) {
+        map.setView([lat, lng], zoom, { animate: true });
+      }
+    } catch {
+      // Ignore initial render map positioning race conditions
+    }
   }, [lat, lng, zoom, map]);
 
   return null;
