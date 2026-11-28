@@ -6,3 +6,12 @@ python-dotenv
 sqlalchemy
 psycopg[binary]
 firebase-admin
+python-multipart
+openai-whisper
+torch
+transformers
+librosa
+scipy
+numpy
+httpx
+pytest

@@ -9,6 +9,7 @@ import { SafetyModeCard } from '@/components/dashboard/SafetyModeCard';
 import { StatsCard } from '@/components/dashboard/StatsCard';
 import { EmergencyContacts } from '@/components/dashboard/EmergencyContacts';
 import { SafetyTips } from '@/components/dashboard/SafetyTips';
+import { VoiceModuleContainer } from '@/features/voice-intelligence/components/VoiceModuleContainer';
 import {
   MOCK_EMERGENCY_CONTACTS,
   MOCK_SAFETY_TIPS,
@@ -104,8 +105,8 @@ export default function DashboardPage() {
           elapsedSeconds={elapsedSeconds}
           voiceMonitoring={{
             label: 'Microphone',
-            detail: 'Active · Simulated audio check',
-            isMock: true,
+            detail: isSafetyActive ? 'Active · D2 Voice Pipeline Monitoring' : 'Standby · Activated with Safety Mode',
+            isMock: false,
             active: isSafetyActive,
           }}
           locationMonitoring={{
@@ -115,6 +116,12 @@ export default function DashboardPage() {
             active: isSafetyActive,
           }}
           onToggle={handleToggleSafetyMode}
+        />
+
+        {/* D2 Voice Intelligence Module Integration */}
+        <VoiceModuleContainer
+          isSafetyActive={isSafetyActive}
+          sessionId={`session_${user?.id || 'd1'}_${elapsedSeconds > 0 ? 'active' : 'idle'}`}
         />
 
         {/* Quick Status Cards */}
