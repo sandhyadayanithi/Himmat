@@ -32,7 +32,8 @@ function openDatabase(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('Failed to open IndexedDB'));
+    request.onerror = () =>
+      reject(request.error instanceof Error ? request.error : new Error('Failed to open IndexedDB'));
   });
 }
 
@@ -43,7 +44,8 @@ export async function savePersistedSession(session: PersistedSafetySession): Pro
       const tx = db.transaction(SESSION_STORE, 'readwrite');
       tx.objectStore(SESSION_STORE).put(session, ACTIVE_KEY);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () =>
+        reject(tx.error instanceof Error ? tx.error : new Error('IndexedDB write failed'));
     });
     db.close();
   } catch {
@@ -58,7 +60,8 @@ export async function loadPersistedSession(): Promise<PersistedSafetySession | n
       const tx = db.transaction(SESSION_STORE, 'readonly');
       const req = tx.objectStore(SESSION_STORE).get(ACTIVE_KEY);
       req.onsuccess = () => resolve((req.result as PersistedSafetySession) ?? null);
-      req.onerror = () => reject(req.error);
+      req.onerror = () =>
+        reject(req.error instanceof Error ? req.error : new Error('IndexedDB read failed'));
     });
     db.close();
     return result;
@@ -74,7 +77,8 @@ export async function clearPersistedSession(): Promise<void> {
       const tx = db.transaction(SESSION_STORE, 'readwrite');
       tx.objectStore(SESSION_STORE).delete(ACTIVE_KEY);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () =>
+        reject(tx.error instanceof Error ? tx.error : new Error('IndexedDB delete failed'));
     });
     db.close();
   } catch {
