@@ -38,3 +38,6 @@ firebase_service_account.json
 *.db
 *.sqlite
 *.sqlite3
+
+# TypeScript build cache
+*.tsbuildinfo

@@ -15,7 +15,6 @@ import { DiscreetSafetyCheckModal } from '@/components/dashboard/DiscreetSafetyC
 import { EmergencyAlertStatusCard } from '@/components/dashboard/EmergencyAlertStatusCard';
 import { TrustedContactsDashboard } from '@/components/dashboard/TrustedContactsDashboard';
 import { PermissionRecoveryBanner } from '@/components/dashboard/PermissionRecoveryBanner';
-
 import {
   MOCK_EMERGENCY_CONTACTS,
   MOCK_SAFETY_TIPS,
@@ -634,8 +633,8 @@ export default function DashboardPage() {
           status={safetyStatus}
           elapsedSeconds={elapsedSeconds}
           voiceMonitoring={{
-            label: 'Microphone & Acoustic AI',
-            detail: isSafetyActive ? 'Active · Continuous acoustic stream (D2)' : 'Inactive',
+            label: 'Microphone',
+            detail: 'Active · Simulated audio check (D2 interface)',
             isMock: true,
             active: isSafetyActive,
           }}
@@ -649,31 +648,6 @@ export default function DashboardPage() {
           }}
           onToggle={handleToggleSafetyMode}
         />
-
-        {/* Emergency Alert Status Card (Active or Standby SOS trigger) */}
-        <EmergencyAlertStatusCard
-          activeAlert={activeAlert}
-          onResolveAlert={handleResolveAlert}
-          onTriggerManualSOS={() => handleTriggerEmergency('MANUAL_SOS', 'User pressed Instant SOS')}
-        />
-
-        {/* Two-Column Grid: Multi-Signal Risk Engine & Location Telemetry Map */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-start">
-          <RiskMonitoringCard
-            evaluation={riskEvaluation}
-            isEvaluating={isEvaluating}
-            onSimulateD2Chunk={handleSimulateD2Chunk}
-          />
-
-          <LocationMapCard
-            location={location}
-            trail={trail}
-            permissionState={locationPermission}
-            isTracking={isSafetyActive}
-            onRefreshLocation={() => startLocationWatch()}
-            onRequestPermission={() => startLocationWatch()}
-          />
-        </div>
 
         {/* Quick Status Cards */}
         <section aria-label="Quick status overview">

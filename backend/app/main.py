@@ -17,6 +17,7 @@ from app.api.v1.location import router as location_router
 from app.api.v1.alerts import router as alerts_router
 from app.modules.safety_session.router import router as safety_session_router
 from app.shared.firebase import init_firebase_app
+from app.modules.voice.router import router as voice_router
 
 # Configure logging
 logging.basicConfig(
@@ -55,6 +56,7 @@ app.add_middleware(
 )
 
 # Register API v1 Routers
+app.include_router(voice_router)
 app.include_router(safety_session_router)
 app.include_router(risk_router, prefix="/api/v1")
 app.include_router(location_router, prefix="/api/v1")
