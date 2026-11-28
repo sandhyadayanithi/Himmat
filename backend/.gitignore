@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Environment variables & Firebase service account (never commit secrets)
+.env
+.env.*
+!.env.example
+firebase-service-account.json
+
+# OS
+.DS_Store
+Thumbs.db

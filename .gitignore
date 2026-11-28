@@ -14,6 +14,7 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.pytest_cache/
 
 # Env & local
 .env
@@ -21,6 +22,8 @@ venv/
 .env.development.local
 .env.test.local
 .env.production.local
+firebase-service-account.json
+backend/firebase-service-account.json
 
 # Logs & OS
 npm-debug.log*

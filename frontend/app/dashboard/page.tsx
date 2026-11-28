@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
 import { Sparkles, X } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { WelcomeSection } from '@/components/dashboard/WelcomeSection';
@@ -21,10 +22,22 @@ import {
   MOCK_STATS,
   MOCK_USER,
 } from '@/lib/mock-data';
-import { clearMockSession, getMockSession } from '@/lib/auth-storage';
-import { apiClient } from '@/lib/api-client';
+import {
+  clearMockSession,
+  createUserFromAuth,
+  getMockSession,
+  saveMockSession,
+} from '@/lib/auth-storage';
+import { getFirebaseAuth } from '@/lib/firebase';
+import { apiClient, type ApiContact } from '@/lib/api-client';
+import {
+  clearPersistedSession,
+  loadPersistedSession,
+  savePersistedSession,
+} from '@/lib/session-db';
 
 import type {
+  DashboardStat,
   EmergencyAlertItem,
   EmergencyContact,
   LocationTelemetry,
@@ -34,12 +47,39 @@ import type {
   UserProfile,
 } from '@/types/hershield';
 
+function mapApiContact(c: ApiContact, index: number): EmergencyContact {
+  const parts = c.name.trim().split(/\s+/).filter(Boolean);
+  const initials =
+    parts.length >= 2
+      ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+      : c.name.slice(0, 2).toUpperCase();
+  const tones: EmergencyContact['avatarTone'][] = ['primary', 'secondary', 'neutral'];
+  return {
+    id: c.id,
+    name: c.name,
+    relationship: c.relationship_type,
+    phone: c.phone,
+    initials,
+    avatarTone: c.is_primary ? 'primary' : tones[index % tones.length],
+    notificationStatus: 'DELIVERED',
+    fcmToken: `fcm_token_${c.id}`,
+  };
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<UserProfile>(MOCK_USER);
+  const [contacts, setContacts] = useState<EmergencyContact[]>(
+    MOCK_EMERGENCY_CONTACTS.map((c) => ({
+      ...c,
+      notificationStatus: 'DELIVERED',
+      fcmToken: `mock_fcm_token_${c.id}`,
+    }))
+  );
+  const [stats, setStats] = useState<DashboardStat[]>(MOCK_STATS);
   const [safetyStatus, setSafetyStatus] = useState<SafetyModeStatus>('inactive');
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [sessionId, setSessionId] = useState<string>('session_hershield_demo');
   const [comingSoonFeature, setComingSoonFeature] = useState<string | null>(null);
 
   // D3: Geolocation State
@@ -55,7 +95,9 @@ export default function DashboardPage() {
   });
   const [trail, setTrail] = useState<LocationTelemetry[]>([]);
   const [locationPermission, setLocationPermission] = useState<PermissionStatusState>('granted');
-  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'unsupported'>('default');
+  const [notificationPermission, setNotificationPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >('default');
   const watchIdRef = useRef<number | null>(null);
 
   // D3: Risk Evaluation State
@@ -78,22 +120,103 @@ export default function DashboardPage() {
   // D3: Safety Confirmation & Alerts State
   const [isSafetyCheckOpen, setIsSafetyCheckOpen] = useState<boolean>(false);
   const [activeAlert, setActiveAlert] = useState<EmergencyAlertItem | null>(null);
-  const [contacts, setContacts] = useState<EmergencyContact[]>(
-    MOCK_EMERGENCY_CONTACTS.map((c) => ({
-      ...c,
-      notificationStatus: 'DELIVERED',
-      fcmToken: `mock_fcm_token_${c.id}`,
-    }))
-  );
 
+  // Recover persisted active session from IndexedDB on mount
   useEffect(() => {
     setUser(getMockSession());
+
     // Check browser notification permission
     if (typeof window !== 'undefined' && 'Notification' in window) {
       setNotificationPermission(Notification.permission);
     } else {
       setNotificationPermission('unsupported');
     }
+
+    loadPersistedSession()
+      .then((saved) => {
+        if (saved && saved.status === 'active' && saved.startedAt) {
+          const startedMs = Date.parse(saved.startedAt);
+          const recoveredSeconds = Number.isNaN(startedMs)
+            ? 0
+            : Math.max(0, Math.floor((Date.now() - startedMs) / 1000));
+          setActiveSessionId(saved.sessionId);
+          setSafetyStatus('active');
+          setElapsedSeconds(recoveredSeconds);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  // Sync authenticated Firebase user + backend profile/contacts/sessions
+  useEffect(() => {
+    const auth = getFirebaseAuth();
+    if (!auth) return;
+
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser: FirebaseUser | null) => {
+      if (!firebaseUser) return;
+
+      const profile = createUserFromAuth(
+        firebaseUser.email || MOCK_USER.email,
+        firebaseUser.displayName || undefined
+      );
+      setUser(profile);
+      saveMockSession(profile);
+
+      try {
+        const [me, apiContacts, apiSessions] = await Promise.all([
+          apiClient.getMe(),
+          apiClient.listContacts(),
+          apiClient.listSessions(),
+        ]);
+
+        setUser(createUserFromAuth(me.email, me.full_name));
+        if (apiContacts.length > 0) {
+          setContacts(apiContacts.map(mapApiContact));
+        }
+        setStats([
+          {
+            id: 'sessions',
+            label: 'Safety Sessions',
+            value: `${me.total_sessions} total sessions`,
+            icon: 'shield',
+            tone: 'primary',
+          },
+          {
+            id: 'contacts',
+            label: 'Emergency Contacts',
+            value: `${me.contacts_count} trusted contacts`,
+            icon: 'users',
+            tone: 'secondary',
+          },
+          MOCK_STATS[2],
+        ]);
+
+        const running = apiSessions.find((s) => s.status === 'active');
+        if (running && running.started_at) {
+          const startedMs = Date.parse(running.started_at);
+          setActiveSessionId(running.session_id);
+          setSafetyStatus('active');
+          setElapsedSeconds(
+            Number.isNaN(startedMs)
+              ? 0
+              : Math.max(0, Math.floor((Date.now() - startedMs) / 1000))
+          );
+          await savePersistedSession({
+            sessionId: running.session_id,
+            status: 'active',
+            startedAt: running.started_at,
+            endedAt: null,
+            voiceMonitoringState: running.voice_monitoring_state,
+            locationMonitoringState: running.location_monitoring_state,
+            updatedAt: running.updated_at,
+          });
+        }
+      } catch {
+        // Keep local/mock state when backend is unavailable
+      }
+    });
+
+    return () => unsubscribe();
   }, []);
 
   // Timer for active safety session
@@ -110,11 +233,13 @@ export default function DashboardPage() {
   }, [safetyStatus]);
 
   // Request browser location permission and start tracking
-  const startLocationWatch = useCallback(() => {
+  const startLocationWatch = useCallback((currentSessionId?: string) => {
     if (typeof window === 'undefined' || !navigator.geolocation) {
       setLocationPermission('unsupported');
       return;
     }
+
+    const sessId = currentSessionId || activeSessionId || 'session_hershield_demo';
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -133,7 +258,7 @@ export default function DashboardPage() {
 
         // Transmit to backend
         apiClient.updateLocation({
-          session_id: sessionId,
+          session_id: sessId,
           latitude: telemetry.latitude,
           longitude: telemetry.longitude,
           accuracy: telemetry.accuracy,
@@ -169,7 +294,7 @@ export default function DashboardPage() {
         setTrail((prev) => [...prev.slice(-40), telemetry]);
 
         apiClient.updateLocation({
-          session_id: sessionId,
+          session_id: sessId,
           latitude: telemetry.latitude,
           longitude: telemetry.longitude,
           accuracy: telemetry.accuracy,
@@ -181,7 +306,7 @@ export default function DashboardPage() {
       () => {},
       { enableHighAccuracy: true, maximumAge: 5000 }
     );
-  }, [sessionId]);
+  }, [activeSessionId]);
 
   // Stop location tracking
   const stopLocationWatch = useCallback(() => {
@@ -203,29 +328,59 @@ export default function DashboardPage() {
     }
   };
 
-  // Toggle Safety Mode
-  const handleToggleSafetyMode = () => {
-    setSafetyStatus((prev) => {
-      if (prev === 'inactive') {
-        setElapsedSeconds(0);
-        const newSessionId = `session_${Date.now()}`;
-        setSessionId(newSessionId);
-        startLocationWatch();
-        return 'active';
+  // Toggle Safety Mode (combining D1 session persistence and D3 location & risk)
+  const handleToggleSafetyMode = async () => {
+    if (safetyStatus === 'inactive') {
+      const nowIso = new Date().toISOString();
+      let sessionId = `session_${Date.now()}`;
+
+      try {
+        const created = await apiClient.createSession(false);
+        const activated = await apiClient.updateSession(created.session_id, 'active');
+        sessionId = activated.session_id;
+      } catch {
+        // Fallback to local session ID when offline
       }
+
+      setActiveSessionId(sessionId);
       setElapsedSeconds(0);
+      setSafetyStatus('active');
+      startLocationWatch(sessionId);
+
+      await savePersistedSession({
+        sessionId,
+        status: 'active',
+        startedAt: nowIso,
+        endedAt: null,
+        voiceMonitoringState: 'mock_active',
+        locationMonitoringState: 'active',
+        updatedAt: nowIso,
+      });
+    } else {
+      if (activeSessionId && !activeSessionId.startsWith('session_')) {
+        try {
+          await apiClient.updateSession(activeSessionId, 'stopped');
+        } catch {
+          // Proceed with local stop
+        }
+      }
+
       stopLocationWatch();
-      return 'inactive';
-    });
+      setActiveSessionId(null);
+      setSafetyStatus('inactive');
+      setElapsedSeconds(0);
+      await clearPersistedSession();
+    }
   };
 
   // Simulate D2 structured voice evidence handoff chunk
   const handleSimulateD2Chunk = async () => {
     setIsEvaluating(true);
+    const currSess = activeSessionId || 'session_hershield_demo';
     try {
       const d2Payload = {
         contract_version: '1.0',
-        session_id: sessionId,
+        session_id: currSess,
         chunk_id: `chunk_${Date.now().toString(36)}`,
         chunk_index: 2,
         timestamp: new Date().toISOString(),
@@ -296,7 +451,10 @@ export default function DashboardPage() {
       if (result.recommended_action === 'SAFETY_CHECK') {
         setIsSafetyCheckOpen(true);
       } else if (result.recommended_action === 'EMERGENCY_ALERT') {
-        handleTriggerEmergency('AUTOMATIC_VOICE_RISK', 'High sustained distress acoustic/voice confirmation');
+        handleTriggerEmergency(
+          'AUTOMATIC_VOICE_RISK',
+          'High sustained distress acoustic/voice confirmation'
+        );
       }
     } catch (err) {
       console.error('Failed to evaluate D2 evidence:', err);
@@ -308,8 +466,9 @@ export default function DashboardPage() {
   // Safety Confirmation Handlers
   const handleConfirmSafe = async (pin?: string) => {
     setIsSafetyCheckOpen(false);
+    const currSess = activeSessionId || 'session_hershield_demo';
     await apiClient.respondSafetyCheck({
-      session_id: sessionId,
+      session_id: currSess,
       response: 'SAFE',
       pin,
     });
@@ -327,20 +486,24 @@ export default function DashboardPage() {
 
   const handleTriggerDuress = async (pin?: string) => {
     setIsSafetyCheckOpen(false);
-    const resp = await apiClient.respondSafetyCheck({
-      session_id: sessionId,
+    const currSess = activeSessionId || 'session_hershield_demo';
+    await apiClient.respondSafetyCheck({
+      session_id: currSess,
       response: 'DURESS',
       pin,
     });
-    // Create critical alert
-    handleTriggerEmergency('DURESS_TRIGGER', 'Discreet duress code activated during safety check');
+    handleTriggerEmergency(
+      'DURESS_TRIGGER',
+      'Discreet duress code activated during safety check'
+    );
   };
 
   const handleSafetyCheckTimeout = async () => {
     setIsSafetyCheckOpen(false);
+    const currSess = activeSessionId || 'session_hershield_demo';
     // Non-response policy: Non-response alone is NOT treated as proof of danger!
-    const resp = await apiClient.respondSafetyCheck({
-      session_id: sessionId,
+    await apiClient.respondSafetyCheck({
+      session_id: currSess,
       response: 'TIMEOUT',
     });
     setComingSoonFeature(
@@ -353,15 +516,16 @@ export default function DashboardPage() {
     triggerSource: string = 'MANUAL_SOS',
     notes: string = 'Manual SOS button activated'
   ) => {
+    const currSess = activeSessionId || 'session_hershield_demo';
     try {
       const alert = await apiClient.triggerAlert({
-        session_id: sessionId,
+        session_id: currSess,
         severity: 'HIGH',
         trigger_source: triggerSource,
         latitude: location?.latitude,
         longitude: location?.longitude,
         notes,
-        idempotency_key: `sos_${sessionId}_${Date.now()}`,
+        idempotency_key: `sos_${currSess}_${Date.now()}`,
       });
       setActiveAlert(alert);
       setRiskEvaluation((prev) =>
@@ -404,8 +568,13 @@ export default function DashboardPage() {
     );
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    const auth = getFirebaseAuth();
+    if (auth) {
+      await signOut(auth).catch(() => undefined);
+    }
     clearMockSession();
+    await clearPersistedSession();
     router.push('/auth');
   };
 
@@ -416,7 +585,6 @@ export default function DashboardPage() {
       <Header
         user={user}
         onLogout={handleLogout}
-        onComingSoon={(feature) => setComingSoonFeature(feature)}
       />
 
       {/* Permission Recovery Banner (when Geolocation or Push is Denied) */}
@@ -424,7 +592,7 @@ export default function DashboardPage() {
         <PermissionRecoveryBanner
           locationPermission={locationPermission}
           notificationPermission={notificationPermission}
-          onRequestLocation={startLocationWatch}
+          onRequestLocation={() => startLocationWatch()}
           onRequestNotification={handleRequestNotification}
         />
       </div>
@@ -467,14 +635,14 @@ export default function DashboardPage() {
           elapsedSeconds={elapsedSeconds}
           voiceMonitoring={{
             label: 'Microphone & Acoustic AI',
-            detail: isSafetyActive ? 'Active · Continuous acoustic stream' : 'Inactive',
+            detail: isSafetyActive ? 'Active · Continuous acoustic stream (D2)' : 'Inactive',
             isMock: true,
             active: isSafetyActive,
           }}
           locationMonitoring={{
             label: 'GPS Geolocation & Maps',
             detail: isSafetyActive
-              ? `Live · ±${Math.round(location?.accuracy ?? 15)}m accuracy`
+              ? `Live · ±${Math.round(location?.accuracy ?? 15)}m accuracy (D3)`
               : 'Standby',
             isMock: false,
             active: isSafetyActive,
@@ -502,15 +670,15 @@ export default function DashboardPage() {
             trail={trail}
             permissionState={locationPermission}
             isTracking={isSafetyActive}
-            onRefreshLocation={startLocationWatch}
-            onRequestPermission={startLocationWatch}
+            onRefreshLocation={() => startLocationWatch()}
+            onRequestPermission={() => startLocationWatch()}
           />
         </div>
 
         {/* Quick Status Cards */}
         <section aria-label="Quick status overview">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-stretch">
-            {MOCK_STATS.map((stat) => (
+            {stats.map((stat) => (
               <StatsCard key={stat.id} stat={stat} />
             ))}
           </div>

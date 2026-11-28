@@ -1,17 +1,17 @@
-"""Initial database schema for HerShield Risk, Location, and Emergency Alert module.
+"""Initial D3 tables: location_logs, risk_evaluations, alert_events, emergency_notification_logs, trusted_contacts.
 
-Revision ID: 0001_initial_schema
-Revises: 
-Create Date: 2026-11-28 20:00:00.000000
-
+Revision ID: 0002_initial_d3_tables
+Revises: 0001_initial_d1_tables
+Create Date: 2026-11-28
 """
+from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0001_initial_schema"
-down_revision = None
-branch_labels = None
-depends_on = None
+revision: str = "0002_initial_d3_tables"
+down_revision: Union[str, None] = "0001_initial_d1_tables"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
