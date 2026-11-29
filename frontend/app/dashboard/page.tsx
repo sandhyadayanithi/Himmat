@@ -997,7 +997,28 @@ export default function DashboardPage() {
         {/* 1. Header & Welcome section */}
         <WelcomeSection />
 
-        {/* 2. Safety Mode activation card */}
+        {/* 2. Compact Tap-to-Expand Location Map */}
+        <LocationMapCard
+          location={location}
+          trail={trail}
+          permissionState={locationPermission}
+          isTracking={isLiveTracking}
+          gpsStatus={gpsStatus}
+          gpsError={gpsError}
+          identifiedAddress={identifiedAddress}
+          addressUpdatedAt={addressUpdatedAt}
+          isGeocoding={isGeocoding}
+          geocodingError={geocodingError}
+          onRefreshLocation={() => startLocationWatch()}
+          onRequestPermission={() => startLocationWatch()}
+          onRetryGeocoding={() => {
+            if (location && isValidCoordinates(location.latitude, location.longitude)) {
+              performReverseGeocode(location.latitude, location.longitude, true);
+            }
+          }}
+        />
+
+        {/* 3. Safety Mode & Urgent SOS activation card */}
         <SafetyModeCard
           status={safetyStatus}
           elapsedSeconds={elapsedSeconds}
@@ -1035,33 +1056,12 @@ export default function DashboardPage() {
           onAnalysisComplete={handleVoiceAnalysisComplete}
         />
 
-        {/* 3. Live Monitoring & Risk Status */}
+        {/* 4. Live Monitoring & Risk Status */}
         <RiskMonitoringCard
           evaluation={riskEvaluation}
           isEvaluating={isEvaluating}
           isMonitoring={isSafetyActive}
           onSimulateD2Chunk={handleSimulateD2Chunk}
-        />
-
-        {/* 4. Current Location & OpenStreetMap */}
-        <LocationMapCard
-          location={location}
-          trail={trail}
-          permissionState={locationPermission}
-          isTracking={isLiveTracking}
-          gpsStatus={gpsStatus}
-          gpsError={gpsError}
-          identifiedAddress={identifiedAddress}
-          addressUpdatedAt={addressUpdatedAt}
-          isGeocoding={isGeocoding}
-          geocodingError={geocodingError}
-          onRefreshLocation={() => startLocationWatch()}
-          onRequestPermission={() => startLocationWatch()}
-          onRetryGeocoding={() => {
-            if (location && isValidCoordinates(location.latitude, location.longitude)) {
-              performReverseGeocode(location.latitude, location.longitude, true);
-            }
-          }}
         />
 
         {/* 5. Emergency Alert Status */}

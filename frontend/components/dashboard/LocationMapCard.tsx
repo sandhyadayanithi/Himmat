@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
   Loader2,
   MapPin,
   Navigation,
@@ -47,6 +49,7 @@ export function LocationMapCard({
   onRequestPermission,
   onRetryGeocoding,
 }: LocationMapCardProps) {
+  const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [mapZoom, setMapZoom] = useState<number>(16);
   const [formattedFixTime, setFormattedFixTime] = useState<string>('');
   const [formattedAddressTime, setFormattedAddressTime] = useState<string>('');
@@ -92,74 +95,123 @@ export function LocationMapCard({
       : '--';
 
   const statusLabel = isTracking
-    ? 'LIVE TRACKING'
+    ? 'LIVE'
     : gpsStatus === 'acquiring'
-    ? 'ACQUIRING GPS'
+    ? 'GPS...'
     : gpsStatus === 'error'
-    ? 'GPS ISSUE'
+    ? 'ISSUE'
     : 'IDLE';
 
+  const compactSubtitle = identifiedAddress
+    ? identifiedAddress
+    : gpsStatus === 'acquiring'
+    ? 'Finding your GPS location...'
+    : permissionState === 'denied'
+    ? 'Location blocked — tap to fix'
+    : hasValidLocation
+    ? 'Tap to view live map'
+    : 'Tap to enable live location';
+
   return (
-    <Card variant="outlined" className="p-gutter-lg flex flex-col gap-gutter-md">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-gutter-sm">
-        <div className="flex items-center gap-gutter-sm">
-          <span className="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center shrink-0">
+    <Card variant="outlined" className="p-3.5 sm:p-4 flex flex-col gap-3">
+      {/* Compact Touch-Friendly Header Bar (Expands on Tap) */}
+      <div className="flex items-center justify-between gap-2.5">
+        <button
+          type="button"
+          onClick={() => setIsExpanded((prev) => !prev)}
+          aria-expanded={isExpanded}
+          className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E1E1E] rounded-lg"
+        >
+          <span className="w-10 h-10 rounded-xl bg-pastel-mint border-2 border-[#1E1E1E] text-[#1E1E1E] flex items-center justify-center shrink-0">
             <MapPin className="w-4 h-4" aria-hidden="true" />
           </span>
-          <div>
-            <h3 className="font-title text-title-md text-light-on-surface">
-              Live Location & Geo-Safety
-            </h3>
-            <p className="font-body text-label-sm text-light-on-surface-variant">
-              Browser Geolocation & OpenStreetMap (OSM)
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <h3 className="font-serif font-bold text-title-md text-[#1E1E1E]">
+                Location
+              </h3>
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-full border border-[#1E1E1E] text-[10px] font-mono font-semibold ${
+                  isTracking
+                    ? 'bg-pastel-mint text-[#1E1E1E]'
+                    : gpsStatus === 'error'
+                    ? 'bg-danger-tint text-danger'
+                    : 'bg-light-surface-container text-light-on-surface-variant'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full mr-1 ${
+                    isTracking
+                      ? 'bg-success animate-pulse'
+                      : gpsStatus === 'acquiring'
+                      ? 'bg-pineapple-yellow animate-pulse'
+                      : gpsStatus === 'error'
+                      ? 'bg-danger'
+                      : 'bg-light-outline'
+                  }`}
+                />
+                {statusLabel}
+              </span>
+            </div>
+            <p className="font-body text-label-sm text-light-on-surface-variant truncate">
+              {compactSubtitle}
             </p>
           </div>
-        </div>
+        </button>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {permissionState === 'granted' && (
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!hasValidLocation && permissionState !== 'unsupported' && (
             <Button
               type="button"
-              variant="ghost"
+              variant="primary"
               size="sm"
-              onClick={onRefreshLocation}
-              disabled={gpsStatus === 'acquiring'}
-              title="Refresh GPS Coordinates"
+              onClick={onRequestPermission}
             >
-              <RefreshCw
-                className={`w-3.5 h-3.5 mr-1 ${gpsStatus === 'acquiring' ? 'animate-spin' : ''}`}
-              />
-              <span className="text-label-sm">
-                {isTracking ? 'Refresh' : 'Start Live GPS'}
-              </span>
+              Enable
             </Button>
           )}
 
-          <span
-            className={`inline-flex items-center px-2 py-0.5 rounded-full text-label-sm font-mono ${
-              isTracking
-                ? 'bg-success-tint text-on-success-tint'
-                : gpsStatus === 'error'
-                ? 'bg-danger-tint text-danger'
-                : 'bg-light-surface-container text-light-on-surface-variant'
-            }`}
+          <button
+            type="button"
+            onClick={() => setIsExpanded((prev) => !prev)}
+            aria-label={isExpanded ? 'Collapse map' : 'Expand map'}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-light-surface-container-low border-2 border-[#1E1E1E] text-[#1E1E1E] font-body text-label-sm font-semibold cursor-pointer active:translate-y-[1px]"
           >
-            <span
-              className={`w-1.5 h-1.5 rounded-full mr-1.5 ${
-                isTracking
-                  ? 'bg-success animate-pulse'
-                  : gpsStatus === 'acquiring'
-                  ? 'bg-pineapple-yellow animate-pulse'
-                  : gpsStatus === 'error'
-                  ? 'bg-danger'
-                  : 'bg-light-outline'
-              }`}
-            />
-            {statusLabel}
-          </span>
+            <span className="hidden sm:inline">{isExpanded ? 'Hide' : 'Map'}</span>
+            {isExpanded ? (
+              <ChevronUp className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
         </div>
       </div>
+
+      {/* Expanded Map & Details (Only rendered when touched/expanded) */}
+      {isExpanded && (
+        <div className="flex flex-col gap-3 pt-2 border-t-2 border-light-outline-variant animate-in fade-in">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-body text-label-sm text-light-on-surface-variant">
+              Live Map
+            </span>
+            {permissionState === 'granted' && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={onRefreshLocation}
+                disabled={gpsStatus === 'acquiring'}
+                title="Refresh GPS Coordinates"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${gpsStatus === 'acquiring' ? 'animate-spin' : ''}`}
+                />
+                <span className="text-label-sm">
+                  {isTracking ? 'Refresh' : 'Start GPS'}
+                </span>
+              </Button>
+            )}
+          </div>
 
       {/* Permission Denied / Unsupported State */}
       {permissionState === 'denied' && (
@@ -168,7 +220,7 @@ export function LocationMapCard({
           <div className="flex flex-col gap-1 text-on-danger">
             <h4 className="font-title text-label-lg font-semibold">Location Access Denied</h4>
             <p className="font-body text-label-sm opacity-90">
-              HERShield requires Geolocation access to activate Safety Mode and attach your live
+              Himmat requires Geolocation access to activate Safety Mode and attach your live
               coordinates in emergencies. Please allow location in your browser site settings.
             </p>
             <button
@@ -309,7 +361,7 @@ export function LocationMapCard({
                       : 'Enable Location to View Live Map'}
                   </span>
                   <span className="font-body text-label-sm text-light-on-surface-variant">
-                    HERShield does not use simulated coordinates. Grant location access to display
+                    Himmat does not use simulated coordinates. Grant location access to display
                     your real-time position.
                   </span>
                 </div>
@@ -451,6 +503,8 @@ export function LocationMapCard({
           </a>
         )}
       </div>
+        </div>
+      )}
     </Card>
   );
 }
