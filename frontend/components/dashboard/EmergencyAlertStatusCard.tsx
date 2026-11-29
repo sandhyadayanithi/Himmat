@@ -67,17 +67,18 @@ export function EmergencyAlertStatusCard({
       ? `https://maps.google.com/?q=${activeAlert.latitude},${activeAlert.longitude}`
       : null);
 
-  const pushLogs = (activeAlert.notifications || []).filter(
-    (n) => n.channel === 'APPWRITE_PUSH'
+  const notifications = activeAlert.notifications || [];
+  const totalNotifs = notifications.length;
+  const successfulNotifs = notifications.filter(
+    (n) => n.status !== 'FAILED' && n.status !== 'PUSH_FAILED'
   );
-  const ackedCount = pushLogs.filter((n) => n.status === 'ACKNOWLEDGED').length;
-  const openedCount = pushLogs.filter(
+  const failedNotifs = notifications.filter(
+    (n) => n.status === 'FAILED' || n.status === 'PUSH_FAILED'
+  );
+  const ackedCount = notifications.filter((n) => n.status === 'ACKNOWLEDGED').length;
+  const openedCount = notifications.filter(
     (n) => n.status === 'OPENED' || n.status === 'ACKNOWLEDGED'
   ).length;
-  const sentCount = pushLogs.filter((n) => n.status === 'SENT').length;
-  const queuedCount = pushLogs.filter((n) => n.status === 'QUEUED').length;
-  const inAppOnlyCount = pushLogs.filter((n) => n.status === 'CREATED').length;
-  const failedCount = pushLogs.filter((n) => n.status === 'FAILED').length;
 
   const isAutomatic =
     activeAlert.trigger_source === 'AUTOMATIC_VOICE_RISK' ||
@@ -179,13 +180,13 @@ export function EmergencyAlertStatusCard({
             )}
           </div>
 
-          {/* 3. Push Notification & Acknowledgement Status */}
+          {/* 3. Notification & Acknowledgement Progress */}
           <div className="flex flex-col gap-1.5 font-body">
-            {pushLogs.length === 0 ? (
+            {totalNotifs === 0 ? (
               <div className="flex items-start gap-2 text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-2.5 py-2">
                 <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
                 <span className="text-xs sm:text-sm font-semibold">
-                  No trusted Himmat contacts linked yet — no recipients could be notified.
+                  No trusted contacts linked yet — no recipients could be notified.
                 </span>
               </div>
             ) : (
@@ -193,29 +194,10 @@ export function EmergencyAlertStatusCard({
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-[#1E1E1E]">
                     <Bell className="w-4 h-4 text-sos-coral" aria-hidden="true" />
-                    {pushLogs.length} trusted {pushLogs.length === 1 ? 'contact' : 'contacts'} notified
+                    {failedNotifs.length === 0
+                      ? `SOS alert ${successfulNotifs.length === 1 ? 'notification' : 'notifications'} sent to ${successfulNotifs.length} trusted ${successfulNotifs.length === 1 ? 'contact' : 'contacts'}`
+                      : `SOS alert notifications sent to ${successfulNotifs.length} of ${totalNotifs} trusted contacts (${failedNotifs.length} failed)`}
                   </span>
-                  {sentCount > 0 && (
-                    <span className="text-on-success-tint font-semibold">
-                      · {sentCount} push sent
-                    </span>
-                  )}
-                  {queuedCount > 0 && (
-                    <span className="text-amber-800 font-semibold">
-                      · {queuedCount} queued by Appwrite
-                    </span>
-                  )}
-                  {inAppOnlyCount > 0 && (
-                    <span className="text-amber-800 font-semibold">
-                      · {inAppOnlyCount} in-app alert only (no registered device)
-                    </span>
-                  )}
-                  {failedCount > 0 && (
-                    <span className="text-red-700 font-semibold inline-flex items-center gap-1">
-                      <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                      {failedCount} push failed
-                    </span>
-                  )}
                 </div>
 
                 {/* Opened & Acknowledged Counts */}
@@ -232,29 +214,36 @@ export function EmergencyAlertStatusCard({
               </div>
             )}
 
-            {pushLogs.length > 0 && (
+            {totalNotifs > 0 && (
               <div className="flex flex-wrap gap-1.5 pl-5">
-                {pushLogs.map((log) => {
-                  const isFailed = log.status === 'FAILED';
+                {notifications.map((log) => {
+                  const isFailed = log.status === 'FAILED' || log.status === 'PUSH_FAILED';
                   const isAcked = log.status === 'ACKNOWLEDGED';
-                  const isPending = log.status === 'QUEUED' || log.status === 'CREATED';
+                  const isOpened = log.status === 'OPENED';
+                  const displayStatus = isAcked
+                    ? 'Responding'
+                    : isOpened
+                    ? 'Opened'
+                    : isFailed
+                    ? 'Failed'
+                    : 'Sent';
+
                   return (
                     <span
                       key={log.id}
-                      title={log.error_message || undefined}
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs ${
                         isFailed
                           ? 'bg-red-50 border-red-300 text-red-900'
                           : isAcked
                           ? 'bg-emerald-100 border-emerald-500 text-emerald-950'
-                          : isPending
-                          ? 'bg-amber-50 border-amber-300 text-amber-900'
-                          : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                          : isOpened
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                          : 'bg-pastel-butter/60 border-[#1E1E1E]/30 text-[#1E1E1E]'
                       }`}
                     >
                       <span className="font-semibold">{log.contact_name}</span>
-                      <span className="font-mono text-[10px] font-bold uppercase">
-                        · {log.status}
+                      <span className="font-mono text-[10px] font-bold">
+                        · {displayStatus}
                       </span>
                     </span>
                   );

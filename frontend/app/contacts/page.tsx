@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
-import { Bell, Pencil, Plus, Send, Star, Trash2, Users } from 'lucide-react';
+import { Bell, Pencil, Plus, Send, Star, Trash2, Users, X } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -40,8 +40,12 @@ function toContactItem(c: ApiContact, idx: number): ContactItem {
   };
 }
 
-export default function ContactsPage() {
+function ContactsContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const [guidanceBanner, setGuidanceBanner] = useState<string | null>(null);
+
   const [user, setUser] = useState<UserProfile>(MOCK_USER);
   const [contacts, setContacts] = useState<ContactItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -58,6 +62,34 @@ export default function ContactsPage() {
     text: string;
     tone: 'success' | 'error';
   } | null>(null);
+
+  // Handle redirect from SOS when zero trusted contacts exist
+  useEffect(() => {
+    const reason = searchParams.get('reason');
+    let bannerText: string | null = null;
+
+    if (reason === 'no_contacts') {
+      bannerText =
+        "You haven't added any trusted contacts yet. Add someone you trust so Himmat can notify them during an emergency.";
+    } else if (typeof window !== 'undefined') {
+      bannerText = sessionStorage.getItem('himmat_contacts_banner');
+    }
+
+    if (bannerText) {
+      setGuidanceBanner(bannerText);
+      try {
+        sessionStorage.removeItem('himmat_contacts_banner');
+      } catch {
+        // Ignore storage errors
+      }
+
+      // Make the add-contact functionality immediately accessible
+      setTimeout(() => {
+        emailInputRef.current?.focus();
+        emailInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 250);
+    }
+  }, [searchParams]);
 
   const loadContactsFromDb = async () => {
     const list = await apiClient.listContacts();
@@ -263,6 +295,36 @@ export default function ContactsPage() {
           </p>
         </section>
 
+        {/* SOS Zero Contacts Guidance Banner */}
+        {guidanceBanner && (
+          <div
+            role="alert"
+            className="rounded-xl border-2 border-[#1E1E1E] bg-pastel-butter p-4 shadow-editorial flex items-start justify-between gap-3 text-[#1E1E1E] animate-in fade-in"
+          >
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-lg bg-pineapple-yellow border-2 border-[#1E1E1E] flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5 text-[#1E1E1E]" aria-hidden="true" />
+              </span>
+              <div className="flex flex-col gap-1">
+                <h3 className="font-serif font-bold text-base sm:text-lg text-[#1E1E1E]">
+                  Add Trusted Contacts to Enable SOS
+                </h3>
+                <p className="font-body text-sm text-[#1E1E1E] leading-relaxed">
+                  {guidanceBanner}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGuidanceBanner(null)}
+              className="text-[#1E1E1E] hover:opacity-70 p-1 rounded cursor-pointer shrink-0"
+              aria-label="Dismiss message"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {statusMessage && (
           <div
             role="status"
@@ -294,6 +356,7 @@ export default function ContactsPage() {
                   Registered Himmat Email
                 </span>
                 <input
+                  ref={emailInputRef}
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -458,5 +521,13 @@ export default function ContactsPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+export default function ContactsPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-paper-grid" />}>
+      <ContactsContent />
+    </Suspense>
   );
 }

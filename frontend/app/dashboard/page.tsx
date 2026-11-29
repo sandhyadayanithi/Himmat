@@ -1090,6 +1090,29 @@ export default function DashboardPage() {
         setContacts(latestContacts.map(mapApiContact));
       }
 
+      const notifications = alert.notifications || [];
+      const totalContacts = notifications.length;
+
+      // 1. Zero trusted contacts -> redirect to add contacts
+      if (totalContacts === 0 || alert.status === 'NO_CONTACTS') {
+        const guidanceMsg =
+          "You haven't added any trusted contacts yet. Add someone you trust so Himmat can notify them during an emergency.";
+        try {
+          sessionStorage.setItem('himmat_contacts_banner', guidanceMsg);
+          localStorage.removeItem(ALERT_BANNER_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        setActiveAlert(null);
+        setAlertExpiresAt(null);
+        setTopNotification({
+          tone: 'warning',
+          message: guidanceMsg,
+        });
+        router.push('/contacts?reason=no_contacts&add=true');
+        return;
+      }
+
       const resolvedAlert: EmergencyAlertItem = {
         ...alert,
         address: alert.address ?? targetAddress,
@@ -1106,67 +1129,52 @@ export default function DashboardPage() {
       setActiveAlert(resolvedAlert);
       setAlertExpiresAt(expiresAt);
 
-      const pushNotifications = (alert.notifications || []).filter(
-        (n) => n.channel === 'APPWRITE_PUSH'
+      const successfulNotifs = notifications.filter(
+        (n) => n.status !== 'FAILED' && n.status !== 'PUSH_FAILED'
       );
-      const pushSent = pushNotifications.filter(
-        (n) => n.status === 'SENT' || n.status === 'OPENED' || n.status === 'ACKNOWLEDGED'
-      ).length;
-      const pushQueued = pushNotifications.filter((n) => n.status === 'QUEUED').length;
-      const inAppOnly = pushNotifications.filter((n) => n.status === 'CREATED').length;
-      const pushFailed = pushNotifications.filter((n) => n.status === 'FAILED').length;
-      const pushTotal = pushNotifications.length;
-      const isManual = triggerSource === 'MANUAL_SOS';
-      const firstError = pushNotifications.find((n) => n.error_message)?.error_message;
+      const failedNotifs = notifications.filter(
+        (n) => n.status === 'FAILED' || n.status === 'PUSH_FAILED'
+      );
+      const successfulCount = successfulNotifs.length;
+      const failedCount = failedNotifs.length;
 
-      if (pushTotal === 0 || alert.status === 'NO_CONTACTS') {
-        setTopNotification({
-          tone: 'warning',
-          message: locationAvailable
-            ? 'Location fetched successfully, but no trusted contacts were found. Alert saved in your history.'
-            : 'Location could not be fetched, and no trusted contacts were found.',
-        });
-      } else if (pushSent === 0 && pushQueued === 0 && inAppOnly === 0 && (pushFailed > 0 || alert.status === 'FAILED')) {
+      // 2. Complete notification delivery failure
+      if (successfulCount === 0 && (failedCount > 0 || alert.status === 'FAILED')) {
         setTopNotification({
           tone: 'error',
-          message: firstError
-            ? `SOS alert saved in-app, but push delivery failed: ${firstError}`
-            : 'SOS alert saved in-app, but push delivery failed.',
+          message:
+            'SOS alert created, but notification delivery failed. Please check your trusted contacts.',
         });
-      } else if (pushSent === 0 && pushQueued > 0) {
+      }
+      // 3. Partial notification delivery
+      else if (successfulCount > 0 && failedCount > 0) {
+        const notifWord = successfulCount === 1 ? 'notification' : 'notifications';
+        const msg = locationAvailable
+          ? `Location fetched successfully. SOS alert ${notifWord} sent to ${successfulCount} of ${totalContacts} trusted contacts.`
+          : `Location could not be fetched. SOS alert ${notifWord} sent to ${successfulCount} of ${totalContacts} trusted contacts.`;
         setTopNotification({
           tone: 'warning',
-          message: locationAvailable
-            ? `Location fetched successfully. Emergency push queued for ${pushQueued} trusted ${pushQueued === 1 ? 'contact' : 'contacts'} — awaiting delivery.`
-            : `Location could not be fetched. Emergency push queued for ${pushQueued} trusted ${pushQueued === 1 ? 'contact' : 'contacts'}.`,
+          message: msg,
         });
-      } else if (pushSent === 0 && inAppOnly > 0) {
-        setTopNotification({
-          tone: 'warning',
-          message: locationAvailable
-            ? `Location fetched successfully. In-app SOS alert created for ${inAppOnly} trusted ${inAppOnly === 1 ? 'contact' : 'contacts'} (no registered push devices).`
-            : `Location could not be fetched. In-app SOS alert created for ${inAppOnly} trusted ${inAppOnly === 1 ? 'contact' : 'contacts'}.`,
-        });
-      } else if (pushFailed > 0 || inAppOnly > 0 || pushQueued > 0) {
-        setTopNotification({
-          tone: 'warning',
-          message: `SOS push sent to ${pushSent} of ${pushTotal} trusted contacts.${
-            !locationAvailable ? ' (Location could not be fetched.)' : ''
-          }`,
-        });
-      } else if (locationAvailable) {
+      }
+      // 4. Complete successful delivery
+      else if (locationAvailable) {
+        const message =
+          successfulCount === 1
+            ? 'Location fetched successfully. SOS alert notification sent to 1 trusted contact.'
+            : `Location fetched successfully. SOS alert notifications sent to ${successfulCount} trusted contacts.`;
         setTopNotification({
           tone: 'success',
-          message: isManual
-            ? 'Location fetched successfully. Emergency push alert sent to your trusted contacts.'
-            : 'Distress detected. Location fetched successfully and emergency push alert sent to your trusted contacts.',
+          message,
         });
       } else {
+        const message =
+          successfulCount === 1
+            ? 'Location could not be fetched, but SOS alert notification sent to 1 trusted contact.'
+            : `Location could not be fetched, but SOS alert notifications sent to ${successfulCount} trusted contacts.`;
         setTopNotification({
           tone: 'warning',
-          message: `Location could not be fetched${
-            locationErrorReason ? ` (${locationErrorReason})` : ''
-          }, but emergency push alert was sent to your trusted contacts.`,
+          message,
         });
       }
 

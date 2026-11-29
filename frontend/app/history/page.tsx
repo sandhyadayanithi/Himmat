@@ -533,7 +533,7 @@ export default function SafetyHistoryPage() {
                     <div className="flex items-start gap-2 text-xs">
                       <MessageSquare className="w-4 h-4 text-[#1E1E1E] shrink-0 mt-0.5" aria-hidden="true" />
                       <div className="flex flex-col gap-1">
-                        <span className="text-light-on-surface-variant">Push &amp; Response Status</span>
+                        <span className="text-light-on-surface-variant">Emergency Notification Status</span>
                         {pushLogs.length === 0 ? (
                           <span className="font-body font-medium text-light-on-surface-variant">
                             No trusted contacts notified
@@ -554,13 +554,13 @@ export default function SafetyHistoryPage() {
                               )}
                               {pushSent > 0 && (
                                 <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
-                                  {pushSent} push sent
+                                  {pushSent} delivered
                                 </span>
                               )}
                               {pushQueued > 0 && (
                                 <span className="inline-flex items-center gap-1 font-semibold text-amber-800">
                                   <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                                  {pushQueued} queued / in-app
+                                  {pushQueued} sent
                                 </span>
                               )}
                               {pushFailed > 0 && (
