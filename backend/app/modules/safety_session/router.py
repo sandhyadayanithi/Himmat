@@ -32,7 +32,7 @@ def _to_ist(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=IST)
+        return dt.replace(tzinfo=timezone.utc).astimezone(IST)
     return dt.astimezone(IST)
 
 
@@ -49,16 +49,36 @@ def _to_user_response(user: User, db: Session) -> UserResponse:
         .scalar()
         or 0
     )
+    active_session = (
+        db.query(SafetySession)
+        .filter(SafetySession.user_id == user.id, SafetySession.status == "active")
+        .order_by(SafetySession.created_at.desc())
+        .first()
+    )
+    latest_session = (
+        db.query(SafetySession)
+        .filter(SafetySession.user_id == user.id)
+        .order_by(SafetySession.created_at.desc())
+        .first()
+    )
+    last_session_at = None
+    if latest_session:
+        raw_last = latest_session.ended_at or latest_session.started_at or latest_session.created_at
+        last_session_at = _to_ist(raw_last)
+
     return UserResponse(
         id=user.id,
         firebase_uid=user.firebase_uid,
         email=user.email,
         full_name=user.full_name,
         phone=user.phone,
-        created_at=user.created_at,
-        updated_at=user.updated_at,
+        created_at=_to_ist(user.created_at) or _now_ist(),
+        updated_at=_to_ist(user.updated_at) or _now_ist(),
         total_sessions=int(total_sessions),
         contacts_count=int(contacts_count),
+        active_session_id=active_session.id if active_session else None,
+        active_session_started_at=_to_ist(active_session.started_at) if (active_session and active_session.started_at) else None,
+        last_session_at=last_session_at,
     )
 
 
@@ -300,6 +320,40 @@ def list_sessions(
     return [_to_session_response(s) for s in sessions]
 
 
+@router.post("/sessions/stop-active", response_model=SessionResponse | None)
+def stop_active_session(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SessionResponse | None:
+    """Safely stop and finalize any currently active safety sessions for the user."""
+    now = _now_ist()
+    active_sessions = (
+        db.query(SafetySession)
+        .filter(SafetySession.user_id == current_user.id, SafetySession.status == "active")
+        .all()
+    )
+    if not active_sessions:
+        return None
+
+    last_finalized = None
+    for active in active_sessions:
+        active.status = "stopped"
+        active.ended_at = now
+        if active.started_at is not None:
+            started = _to_ist(active.started_at)
+            if started:
+                active.duration_seconds = max(0, int((now - started).total_seconds()))
+        active.voice_monitoring_state = "mock_stopped"
+        active.location_monitoring_state = "mock_stopped"
+        last_finalized = active
+
+    db.commit()
+    if last_finalized:
+        db.refresh(last_finalized)
+        return _to_session_response(last_finalized)
+    return None
+
+
 @router.patch("/sessions/{session_id}", response_model=SessionResponse)
 def update_session_status(
     session_id: str,
@@ -308,6 +362,27 @@ def update_session_status(
     db: Session = Depends(get_db),
 ) -> SessionResponse:
     """Activate or stop an existing safety session owned by the user."""
+    now = _now_ist()
+
+    # Special handling for "active" alias
+    if session_id == "active" and payload.status == "stopped":
+        stopped = stop_active_session(current_user=current_user, db=db)
+        if stopped:
+            return stopped
+        # If no active session existed, return the newest session
+        latest = (
+            db.query(SafetySession)
+            .filter(SafetySession.user_id == current_user.id)
+            .order_by(SafetySession.created_at.desc())
+            .first()
+        )
+        if latest:
+            return _to_session_response(latest)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No active safety session found to stop.",
+        )
+
     session = (
         db.query(SafetySession)
         .filter(
@@ -322,8 +397,6 @@ def update_session_status(
             detail="Safety session not found.",
         )
 
-    now = _now_ist()
-
     if payload.status == "active":
         if session.status == "stopped":
             raise HTTPException(
@@ -337,16 +410,35 @@ def update_session_status(
             session.location_monitoring_state = "mock_active"
 
     elif payload.status == "stopped":
-        if session.status == "stopped":
-            return _to_session_response(session)
+        # Finalize this session
         session.status = "stopped"
         session.ended_at = now
         if session.started_at is not None:
             started = _to_ist(session.started_at)
-            assert started is not None
-            session.duration_seconds = max(0, int((now - started).total_seconds()))
+            if started:
+                session.duration_seconds = max(0, int((now - started).total_seconds()))
         session.voice_monitoring_state = "mock_stopped"
         session.location_monitoring_state = "mock_stopped"
+
+        # Also finalize any other active sessions for this user to guarantee clean state
+        stale_active = (
+            db.query(SafetySession)
+            .filter(
+                SafetySession.user_id == current_user.id,
+                SafetySession.id != session.id,
+                SafetySession.status == "active",
+            )
+            .all()
+        )
+        for st in stale_active:
+            st.status = "stopped"
+            st.ended_at = now
+            if st.started_at is not None:
+                started = _to_ist(st.started_at)
+                if started:
+                    st.duration_seconds = max(0, int((now - started).total_seconds()))
+            st.voice_monitoring_state = "mock_stopped"
+            st.location_monitoring_state = "mock_stopped"
 
     db.commit()
     db.refresh(session)

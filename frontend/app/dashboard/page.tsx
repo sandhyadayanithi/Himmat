@@ -37,7 +37,9 @@ import { apiClient, type ApiContact } from '@/lib/api-client';
 import { pushNotificationService } from '@/lib/push-notification-service';
 import {
   clearPersistedSession,
+  loadCachedStats,
   loadPersistedSession,
+  saveCachedStats,
   savePersistedSession,
 } from '@/lib/session-db';
 import {
@@ -82,7 +84,42 @@ export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<UserProfile>(MOCK_USER);
   const [contacts, setContacts] = useState<EmergencyContact[]>([]);
-  const [stats, setStats] = useState<DashboardStat[]>(MOCK_STATS);
+  const [stats, setStats] = useState<DashboardStat[]>(() => {
+    const cached = typeof window !== 'undefined' ? loadCachedStats() : null;
+    if (cached) {
+      return [
+        {
+          id: 'sessions',
+          label: 'Safety Sessions',
+          value: `${cached.total_sessions} total ${cached.total_sessions === 1 ? 'session' : 'sessions'}`,
+          icon: 'shield',
+          tone: 'primary',
+        },
+        {
+          id: 'contacts',
+          label: 'Emergency Contacts',
+          value: `${cached.contacts_count} trusted ${cached.contacts_count === 1 ? 'contact' : 'contacts'}`,
+          icon: 'users',
+          tone: 'secondary',
+        },
+        {
+          id: 'last-check',
+          label: 'Last Safety Check',
+          value: cached.last_session_at
+            ? new Date(cached.last_session_at).toLocaleString('en-IN', {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              })
+            : 'No checks yet',
+          icon: 'check',
+          tone: 'success',
+        },
+      ];
+    }
+    return MOCK_STATS;
+  });
   const [safetyStatus, setSafetyStatus] = useState<SafetyModeStatus>('inactive');
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -120,6 +157,7 @@ export default function DashboardPage() {
     identifiedAddress: null,
     addressUpdatedAt: null,
   });
+  const sessionActionLockRef = useRef<boolean>(false);
 
   // D3: Risk Evaluation State (starts at null -> 0/100 until Safety Mode is active & chunks arrive)
   const [riskEvaluation, setRiskEvaluation] = useState<RiskEvaluationResult | null>(null);
@@ -248,24 +286,49 @@ export default function DashboardPage() {
 
         setUser(createUserFromAuth(me.email, me.full_name));
         setContacts(apiContacts.map(mapApiContact));
+
+        const latestSession = apiSessions[0];
+        const lastCheckTime = me.last_session_at || latestSession?.ended_at || latestSession?.started_at;
+        const lastCheckLabel = lastCheckTime
+          ? new Date(lastCheckTime).toLocaleString('en-IN', {
+              month: 'short',
+              day: 'numeric',
+              hour: 'numeric',
+              minute: '2-digit',
+            })
+          : 'No checks yet';
+
         setStats([
           {
             id: 'sessions',
             label: 'Safety Sessions',
-            value: `${me.total_sessions} total sessions`,
+            value: `${me.total_sessions} total ${me.total_sessions === 1 ? 'session' : 'sessions'}`,
             icon: 'shield',
             tone: 'primary',
           },
           {
             id: 'contacts',
             label: 'Emergency Contacts',
-            value: `${me.contacts_count} trusted contacts`,
+            value: `${apiContacts.length} trusted ${apiContacts.length === 1 ? 'contact' : 'contacts'}`,
             icon: 'users',
             tone: 'secondary',
           },
-          MOCK_STATS[2],
+          {
+            id: 'last-check',
+            label: 'Last Safety Check',
+            value: lastCheckLabel,
+            icon: 'check',
+            tone: 'success',
+          },
         ]);
 
+        saveCachedStats({
+          total_sessions: me.total_sessions,
+          contacts_count: apiContacts.length,
+          last_session_at: lastCheckTime || null,
+        });
+
+        // Check if there is an active session currently running in the database
         const running = apiSessions.find((s) => s.status === 'active');
         if (running && running.started_at) {
           const startedMs = Date.parse(running.started_at);
@@ -285,6 +348,12 @@ export default function DashboardPage() {
             locationMonitoringState: running.location_monitoring_state,
             updatedAt: running.updated_at,
           });
+        } else {
+          // Database confirms NO active session: ensure state and local storage are clean!
+          setActiveSessionId(null);
+          setSafetyStatus('inactive');
+          setElapsedSeconds(0);
+          await clearPersistedSession();
         }
       } catch {
         // Keep local/mock state when backend is unavailable
@@ -542,7 +611,7 @@ export default function DashboardPage() {
         apiClient.listSessions(),
       ]);
       const latestSession = apiSessions[0];
-      const lastCheckTime = latestSession?.ended_at || latestSession?.started_at;
+      const lastCheckTime = me.last_session_at || latestSession?.ended_at || latestSession?.started_at;
       const lastCheckLabel = lastCheckTime
         ? new Date(lastCheckTime).toLocaleString('en-IN', {
             month: 'short',
@@ -575,73 +644,96 @@ export default function DashboardPage() {
           tone: 'success',
         },
       ]);
+
+      saveCachedStats({
+        total_sessions: me.total_sessions,
+        contacts_count: me.contacts_count,
+        last_session_at: lastCheckTime || null,
+      });
     } catch {
       // Keep existing stats if backend is unreachable
     }
   }, []);
 
-  // Toggle Safety Mode (optimistic UI + single-request activation for instant response)
+  // Toggle Safety Mode (handles atomic activation, stop, DB finalization and storage cleanup)
   const handleToggleSafetyMode = async () => {
-    if (safetyStatus === 'inactive') {
-      if (!canActivateSafetyMode) {
-        setComingSoonFeature(
-          activationRequirementMessage ||
-            'Enable location permission and live GPS tracking before activating Safety Mode.'
-        );
-        return;
-      }
+    if (sessionActionLockRef.current) return;
+    sessionActionLockRef.current = true;
 
-      const nowIso = new Date().toISOString();
-      const tempSessionId = `session_${Date.now()}`;
+    try {
+      if (safetyStatus === 'inactive') {
+        if (!canActivateSafetyMode) {
+          setComingSoonFeature(
+            activationRequirementMessage ||
+              'Enable location permission and live GPS tracking before activating Safety Mode.'
+          );
+          return;
+        }
 
-      // Immediate optimistic UI transition
-      setActiveSessionId(tempSessionId);
-      setElapsedSeconds(0);
-      setSafetyStatus('active');
+        const nowIso = new Date().toISOString();
+        let sessionId = `session_${Date.now()}`;
 
-      // Persist in background without blocking the UI
-      void (async () => {
-        let sessionId = tempSessionId;
+        // Immediate optimistic UI transition
+        setActiveSessionId(sessionId);
+        setElapsedSeconds(0);
+        setSafetyStatus('active');
+
         try {
           const activated = await apiClient.createSession(true);
           sessionId = activated.session_id;
           setActiveSessionId(sessionId);
+          await savePersistedSession({
+            sessionId,
+            status: 'active',
+            startedAt: activated.started_at || nowIso,
+            endedAt: null,
+            voiceMonitoringState: 'mock_active',
+            locationMonitoringState: 'active',
+            updatedAt: nowIso,
+          });
           void refreshDashboardStats();
         } catch {
-          // Keep local session ID when offline
+          // Offline fallback
+          await savePersistedSession({
+            sessionId,
+            status: 'active',
+            startedAt: nowIso,
+            endedAt: null,
+            voiceMonitoringState: 'mock_active',
+            locationMonitoringState: 'active',
+            updatedAt: nowIso,
+          });
         }
+      } else {
+        const stoppingSessionId = activeSessionId;
 
-        await savePersistedSession({
-          sessionId,
-          status: 'active',
-          startedAt: nowIso,
-          endedAt: null,
-          voiceMonitoringState: 'mock_active',
-          locationMonitoringState: 'active',
-          updatedAt: nowIso,
-        });
-      })();
-    } else {
-      const stoppingSessionId = activeSessionId;
+        // Immediate optimistic UI transition to inactive
+        setActiveSessionId(null);
+        setSafetyStatus('inactive');
+        setElapsedSeconds(0);
+        setRiskEvaluation(null);
 
-      // Immediate optimistic UI transition
-      setActiveSessionId(null);
-      setSafetyStatus('inactive');
-      setElapsedSeconds(0);
-      setRiskEvaluation(null);
-
-      // Persist stop + refresh stats in background without blocking the UI
-      void (async () => {
-        if (stoppingSessionId && !stoppingSessionId.startsWith('session_')) {
-          try {
-            await apiClient.updateSession(stoppingSessionId, 'stopped');
-            void refreshDashboardStats();
-          } catch {
-            // Proceed with local stop
-          }
-        }
+        // Immediate storage cleanup
         await clearPersistedSession();
-      })();
+
+        // Safely finalize and persist to database
+        try {
+          if (stoppingSessionId && !stoppingSessionId.startsWith('session_')) {
+            await apiClient.updateSession(stoppingSessionId, 'stopped').catch(() => null);
+          }
+          await apiClient.stopActiveSession().catch(() => null);
+        } catch {
+          // Network errors ignored
+        }
+
+        // Re-clear persisted session in case any background operation wrote
+        await clearPersistedSession();
+
+        // Refresh stats from database to immediately reflect finalized session
+        await refreshDashboardStats();
+      }
+    } finally {
+      sessionActionLockRef.current = false;
     }
   };
 

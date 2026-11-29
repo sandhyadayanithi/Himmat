@@ -34,6 +34,9 @@ class UserResponse(BaseModel):
     updated_at: datetime
     total_sessions: int = 0
     contacts_count: int = 0
+    active_session_id: str | None = None
+    active_session_started_at: datetime | None = None
+    last_session_at: datetime | None = None
 
 
 class ContactCreateRequest(BaseModel):

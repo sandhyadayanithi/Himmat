@@ -24,6 +24,9 @@ export interface ApiUser {
   updated_at: string;
   total_sessions: number;
   contacts_count: number;
+  active_session_id?: string | null;
+  active_session_started_at?: string | null;
+  last_session_at?: string | null;
 }
 
 export interface ApiContact {
@@ -146,6 +149,11 @@ export const apiClient = {
     apiFetch<ApiSession>(`/api/v1/sessions/${sessionId}`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
+    }),
+
+  stopActiveSession: () =>
+    apiFetch<ApiSession | null>('/api/v1/sessions/stop-active', {
+      method: 'POST',
     }),
 
   // -------------------------------------------------------------

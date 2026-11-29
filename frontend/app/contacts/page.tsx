@@ -12,7 +12,7 @@ import { MOCK_USER } from '@/lib/mock-data';
 import { clearMockSession, createUserFromAuth, getMockSession } from '@/lib/auth-storage';
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient, type ApiContact } from '@/lib/api-client';
-import { clearPersistedSession } from '@/lib/session-db';
+import { clearPersistedSession, loadCachedStats, saveCachedStats } from '@/lib/session-db';
 import type { EmergencyContact, UserProfile } from '@/types/hershield';
 
 interface ContactItem extends EmergencyContact {
@@ -56,6 +56,14 @@ export default function ContactsPage() {
   const loadContactsFromDb = async () => {
     const list = await apiClient.listContacts();
     setContacts(list.map(toContactItem));
+    setStatusMessage(null);
+    const cached = loadCachedStats();
+    if (cached) {
+      saveCachedStats({
+        ...cached,
+        contacts_count: list.length,
+      });
+    }
   };
 
   useEffect(() => {

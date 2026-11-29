@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
-import { ShieldCheck, UserCheck } from 'lucide-react';
+import { Clock, Shield, ShieldCheck, UserCheck, Users } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -16,7 +16,7 @@ import {
 } from '@/lib/auth-storage';
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient } from '@/lib/api-client';
-import { clearPersistedSession } from '@/lib/session-db';
+import { clearPersistedSession, loadCachedStats, saveCachedStats } from '@/lib/session-db';
 import type { UserProfile } from '@/types/hershield';
 
 export default function ProfilePage() {
@@ -26,6 +26,19 @@ export default function ProfilePage() {
   const [phone, setPhone] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [totalSessions, setTotalSessions] = useState<number>(() => {
+    const cached = typeof window !== 'undefined' ? loadCachedStats() : null;
+    return cached?.total_sessions ?? 0;
+  });
+  const [contactsCount, setContactsCount] = useState<number>(() => {
+    const cached = typeof window !== 'undefined' ? loadCachedStats() : null;
+    return cached?.contacts_count ?? 0;
+  });
+  const [lastSessionAt, setLastSessionAt] = useState<string | null>(() => {
+    const cached = typeof window !== 'undefined' ? loadCachedStats() : null;
+    return cached?.last_session_at ?? null;
+  });
+  const [hasActiveSession, setHasActiveSession] = useState<boolean>(false);
 
   useEffect(() => {
     const stored = getMockSession();
@@ -45,12 +58,22 @@ export default function ProfilePage() {
       setFullName(base.name);
 
       try {
+        await fbUser.getIdToken(true).catch(() => null);
         const me = await apiClient.getMe();
         const synced = createUserFromAuth(me.email, me.full_name);
         setUser(synced);
         setFullName(me.full_name);
         setPhone(me.phone ?? '');
+        setTotalSessions(me.total_sessions);
+        setContactsCount(me.contacts_count);
+        setLastSessionAt(me.last_session_at ?? null);
+        setHasActiveSession(Boolean(me.active_session_id));
         saveMockSession(synced);
+        saveCachedStats({
+          total_sessions: me.total_sessions,
+          contacts_count: me.contacts_count,
+          last_session_at: me.last_session_at ?? null,
+        });
       } catch {
         // Keep local profile when backend is offline
       }
@@ -177,24 +200,68 @@ export default function ProfilePage() {
             </form>
           </Card>
 
-          <Card variant="filled" className="p-gutter-lg flex flex-col gap-gutter-sm">
-            <div className="flex items-center gap-gutter-sm">
-              <span className="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center">
-                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <h2 className="font-body text-title-lg text-light-on-primary-container">
-                PWA &amp; Privacy
-              </h2>
-            </div>
-            <p className="font-body text-body-md text-light-on-surface text-pretty">
-              Active Safety Sessions are saved in IndexedDB for safe recovery if your browser
-              reloads.
-            </p>
-            <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-              Himmat never records audio indefinitely in the background. Voice monitoring is a
-              session-scoped interface for the voice module.
-            </p>
-          </Card>
+          <div className="flex flex-col gap-gutter-lg">
+            <Card variant="outlined" className="p-gutter-lg flex flex-col gap-gutter-md">
+              <div className="flex items-center gap-gutter-sm">
+                <span className="w-8 h-8 rounded-md bg-light-primary-container text-light-on-primary-container flex items-center justify-center">
+                  <Shield className="w-4 h-4" />
+                </span>
+                <h2 className="font-headline text-title-md text-light-on-surface">
+                  Safety Records
+                </h2>
+              </div>
+              <div className="grid grid-cols-2 gap-gutter-sm">
+                <div className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-3 flex flex-col">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">Total Sessions</span>
+                  <span className="font-headline text-title-lg font-bold text-light-primary">{totalSessions}</span>
+                </div>
+                <div className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-3 flex flex-col">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">Trusted Contacts</span>
+                  <span className="font-headline text-title-lg font-bold text-light-secondary">{contactsCount}</span>
+                </div>
+              </div>
+              <div className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-3 flex flex-col gap-1">
+                <span className="font-body text-label-sm text-light-on-surface-variant flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" /> Last Activity
+                </span>
+                <span className="font-body text-body-sm font-semibold text-light-on-surface">
+                  {lastSessionAt
+                    ? new Date(lastSessionAt).toLocaleString('en-IN', {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })
+                    : 'No sessions yet'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-label-sm pt-1 border-t border-light-outline-variant">
+                <span className="text-light-on-surface-variant">Protection Status:</span>
+                <span className={`font-semibold ${hasActiveSession ? 'text-primary' : 'text-light-on-surface-variant'}`}>
+                  {hasActiveSession ? 'Active Session' : 'Standby'}
+                </span>
+              </div>
+            </Card>
+
+            <Card variant="filled" className="p-gutter-lg flex flex-col gap-gutter-sm">
+              <div className="flex items-center gap-gutter-sm">
+                <span className="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center">
+                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <h2 className="font-body text-title-lg text-light-on-primary-container">
+                  PWA &amp; Privacy
+                </h2>
+              </div>
+              <p className="font-body text-body-md text-light-on-surface text-pretty">
+                Active Safety Sessions are saved in IndexedDB for safe recovery if your browser
+                reloads.
+              </p>
+              <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
+                Himmat never records audio indefinitely in the background. Voice monitoring is a
+                session-scoped interface for the voice module.
+              </p>
+            </Card>
+          </div>
         </div>
       </main>
     </div>
