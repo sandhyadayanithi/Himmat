@@ -49,12 +49,27 @@ class AlertService:
     """Handles emergency dispatch, idempotency, duplicate suppression, and escalation."""
 
     def create_emergency_alert(
-        self, request: AlertCreateRequest, db: Session
+        self,
+        request: AlertCreateRequest,
+        db: Session,
+        authenticated_user: Optional[Any] = None,
     ) -> AlertResponse:
         """Create emergency alert with strict idempotency and duplicate notification prevention."""
-        user_id = request.user_id or "mock_user_123"
+        user_id = (
+            authenticated_user.id
+            if authenticated_user is not None
+            else (request.user_id or "mock_user_123")
+        )
         session_id = request.session_id
         now = datetime.now(timezone.utc)
+
+        logger.info(
+            "SOS alert requested: auth_user_id=%s request_user_id=%s session_id=%s source=%s",
+            authenticated_user.id if authenticated_user is not None else None,
+            request.user_id,
+            session_id,
+            request.trigger_source,
+        )
 
         # 1. Idempotency Key Validation
         if request.idempotency_key:
@@ -103,8 +118,8 @@ class AlertService:
         # 3. Resolve Real User & Pull Latest GPS Coordinates
         from app.modules.safety_session.models import EmergencyContact, SafetySession, User
 
-        real_user = None
-        if session_id:
+        real_user = authenticated_user
+        if not real_user and session_id:
             sess = db.query(SafetySession).filter(SafetySession.id == session_id).first()
             if sess and sess.user_id:
                 real_user = db.query(User).filter(User.id == sess.user_id).first()
@@ -114,6 +129,12 @@ class AlertService:
                 .filter((User.id == user_id) | (User.firebase_uid == user_id))
                 .first()
             )
+
+        logger.info(
+            "SOS user resolution: resolved_user_id=%s has_real_user=%s",
+            real_user.id if real_user else user_id,
+            bool(real_user),
+        )
 
         effective_user_name = (
             request.user_name
@@ -140,12 +161,12 @@ class AlertService:
             else "Location unavailable"
         )
 
-        # 4. Create Alert Record
+        # 4. Create Alert Record (starts as TRIGGERED; promoted to DISPATCHED only after confirmed delivery)
         alert = AlertEvent(
             session_id=session_id,
             user_id=real_user.id if real_user else user_id,
             severity=request.severity,
-            status="DISPATCHED",
+            status="TRIGGERED",
             trigger_source=request.trigger_source,
             idempotency_key=request.idempotency_key,
             risk_score=request.risk_score,
@@ -163,51 +184,69 @@ class AlertService:
         contact_targets: List[Dict[str, Any]] = []
         seen_phones: set[str] = set()
         user_ids_to_check = {uid for uid in [real_user.id if real_user else None, user_id] if uid}
+        contact_source = "none"
 
-        if user_ids_to_check:
-            emergency_contacts = (
-                db.query(EmergencyContact)
-                .filter(EmergencyContact.user_id.in_(list(user_ids_to_check)))
-                .all()
-            )
-            for ec in emergency_contacts:
-                clean_phone = (ec.phone or "").strip()
-                if clean_phone and clean_phone not in seen_phones:
-                    seen_phones.add(clean_phone)
-                    contact_targets.append(
-                        {
-                            "id": ec.id,
-                            "name": ec.name,
-                            "phone": clean_phone,
-                            "fcm_token": None,
-                            "push_target_id": None,
-                            "email": None,
-                        }
-                    )
+        try:
+            if user_ids_to_check:
+                emergency_contacts = (
+                    db.query(EmergencyContact)
+                    .filter(EmergencyContact.user_id.in_(list(user_ids_to_check)))
+                    .all()
+                )
+                if emergency_contacts:
+                    contact_source = "emergency_contacts"
+                for ec in emergency_contacts:
+                    clean_phone = (ec.phone or "").strip()
+                    if clean_phone and clean_phone not in seen_phones:
+                        seen_phones.add(clean_phone)
+                        contact_targets.append(
+                            {
+                                "id": ec.id,
+                                "name": ec.name,
+                                "phone": clean_phone,
+                                "fcm_token": None,
+                                "push_target_id": None,
+                                "email": None,
+                            }
+                        )
 
-            trusted_contacts = (
-                db.query(TrustedContact)
-                .filter(TrustedContact.user_id.in_(list(user_ids_to_check)))
-                .all()
-            )
-            for tc in trusted_contacts:
-                clean_phone = (tc.phone or "").strip()
-                if clean_phone and clean_phone not in seen_phones:
-                    seen_phones.add(clean_phone)
-                    contact_targets.append(
-                        {
-                            "id": tc.id,
-                            "name": tc.name,
-                            "phone": clean_phone,
-                            "fcm_token": tc.fcm_token,
-                            "push_target_id": getattr(tc, "push_target_id", None),
-                            "email": getattr(tc, "email", None),
-                        }
+                trusted_contacts = (
+                    db.query(TrustedContact)
+                    .filter(TrustedContact.user_id.in_(list(user_ids_to_check)))
+                    .all()
+                )
+                if trusted_contacts:
+                    contact_source = (
+                        f"{contact_source}+trusted_contacts"
+                        if contact_source != "none"
+                        else "trusted_contacts"
                     )
+                for tc in trusted_contacts:
+                    clean_phone = (tc.phone or "").strip()
+                    if clean_phone and clean_phone not in seen_phones:
+                        seen_phones.add(clean_phone)
+                        contact_targets.append(
+                            {
+                                "id": tc.id,
+                                "name": tc.name,
+                                "phone": clean_phone,
+                                "fcm_token": tc.fcm_token,
+                                "push_target_id": getattr(tc, "push_target_id", None),
+                                "email": getattr(tc, "email", None),
+                            }
+                        )
+        except Exception as exc:
+            logger.error(
+                "SOS contact lookup error: resolved_user_id=%s error=%s",
+                real_user.id if real_user else user_id,
+                exc,
+            )
+            raise RuntimeError(f"Failed to retrieve trusted contacts: {exc}") from exc
 
         # Demo-mode fallback ONLY for the intended demo user when no DB contacts exist,
         # without inserting or mutating rows in trusted_contacts during alert creation.
         if not contact_targets and not real_user and user_id == "mock_user_123":
+            contact_source = "demo_fallback"
             for item in DEFAULT_MOCK_CONTACTS:
                 clean_phone = (item["phone"] or "").strip()
                 if clean_phone and clean_phone not in seen_phones:
@@ -222,6 +261,13 @@ class AlertService:
                             "email": None,
                         }
                     )
+
+        logger.info(
+            "SOS contacts retrieved: alert_id=%s source=%s count=%d",
+            alert.id,
+            contact_source,
+            len(contact_targets),
+        )
 
         # 6. Format Concise SMS & Push Messages with User Name, Location, and Google Maps Link
         alert_data = {
@@ -245,6 +291,9 @@ class AlertService:
         )
         push_title = f"SOS ALERT: {effective_user_name}"
 
+        sms_sent_count = 0
+        sms_failed_count = 0
+
         for contact in contact_targets:
             # A. Bird SMS to Contact's phone number
             try:
@@ -253,20 +302,28 @@ class AlertService:
                     message=sms_message,
                     data=alert_data,
                 )
+                sms_status = sms_res.status if getattr(sms_res, "success", True) else "FAILED"
+                if sms_status != "FAILED":
+                    sms_sent_count += 1
+                else:
+                    sms_failed_count += 1
+
                 sms_log = EmergencyNotificationLog(
                     alert_id=alert.id,
                     contact_id=contact["id"],
                     contact_name=contact["name"],
                     contact_target=contact["phone"],
                     channel="BIRD_SMS",
-                    status=sms_res.status,
+                    status=sms_status,
                     provider_message_id=sms_res.provider_message_id,
                     fcm_message_id=sms_res.provider_message_id,
                     payload_json=json.dumps(sms_res.payload),
+                    error_message=getattr(sms_res, "error", None),
                     sent_at=now,
                 )
                 db.add(sms_log)
             except Exception as exc:
+                sms_failed_count += 1
                 logger.error(
                     "Failed to send Bird SMS to %s (%s): %s",
                     contact["name"],
@@ -282,6 +339,7 @@ class AlertService:
                         channel="BIRD_SMS",
                         status="FAILED",
                         payload_json=json.dumps({"error": str(exc)}),
+                        error_message=str(exc),
                         sent_at=now,
                     )
                 )
@@ -339,6 +397,25 @@ class AlertService:
                     db.add(email_log)
                 except Exception as exc:
                     logger.error("Failed to send Bird Email to %s: %s", contact["email"], exc)
+
+        # Promote alert status ONLY when actual SMS delivery is confirmed
+        if sms_sent_count > 0 and sms_failed_count > 0:
+            alert.status = "PARTIAL"
+        elif sms_sent_count > 0:
+            alert.status = "DISPATCHED"
+        elif len(contact_targets) == 0:
+            alert.status = "NO_CONTACTS"
+        else:
+            alert.status = "FAILED"
+
+        logger.info(
+            "SOS alert completed: alert_id=%s final_status=%s sms_sent=%d sms_failed=%d total_contacts=%d",
+            alert.id,
+            alert.status,
+            sms_sent_count,
+            sms_failed_count,
+            len(contact_targets),
+        )
 
         db.commit()
         db.refresh(alert)

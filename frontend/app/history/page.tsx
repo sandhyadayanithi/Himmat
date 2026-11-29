@@ -120,7 +120,7 @@ export default function SafetyHistoryPage() {
         apiClient.listMyAlerts(100),
       ]);
 
-      const synced = createUserFromAuth(me.email, me.full_name);
+      const synced = createUserFromAuth(me.email, me.full_name, me.id);
       setUser(synced);
       saveMockSession(synced);
       saveCachedStats({

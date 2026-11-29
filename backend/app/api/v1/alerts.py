@@ -13,7 +13,8 @@ from app.schemas.alert import (
     AlertResolveRequest,
 )
 from app.services.alert_service import alert_service
-from app.shared.auth import get_current_user
+from app.shared.auth import get_current_user, get_optional_current_user
+
 
 router = APIRouter(prefix="/alerts", tags=["Emergency Alerts"])
 
@@ -26,6 +27,7 @@ router = APIRouter(prefix="/alerts", tags=["Emergency Alerts"])
 def create_alert(
     request: AlertCreateRequest,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    authenticated_user: Optional[User] = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ) -> AlertResponse:
     """Dispatches emergency notifications to trusted contacts and persists the alert.
@@ -37,7 +39,13 @@ def create_alert(
         request.idempotency_key = idempotency_key
 
     try:
-        return alert_service.create_emergency_alert(request, db=db)
+        return alert_service.create_emergency_alert(
+            request,
+            db=db,
+            authenticated_user=authenticated_user,
+        )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to create alert: {str(exc)}")
 

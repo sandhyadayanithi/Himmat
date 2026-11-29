@@ -166,7 +166,7 @@ export function EmergencyAlertStatusCard({
               <>
                 <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
                 <span className="font-medium text-amber-900">
-                  Location unavailable — alert saved without GPS coordinates
+                  Location could not be fetched — alert saved without GPS coordinates
                 </span>
               </>
             )}

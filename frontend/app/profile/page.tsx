@@ -60,7 +60,7 @@ export default function ProfilePage() {
       try {
         await fbUser.getIdToken(true).catch(() => null);
         const me = await apiClient.getMe();
-        const synced = createUserFromAuth(me.email, me.full_name);
+        const synced = createUserFromAuth(me.email, me.full_name, me.id);
         setUser(synced);
         setFullName(me.full_name);
         setPhone(me.phone ?? '');

@@ -219,6 +219,189 @@ def test_repeated_sos_no_duplicate_trusted_contacts(client, db_session):
         },
     )
     assert resp_new.status_code == 200
+    assert resp_new.json()["status"] == "NO_CONTACTS"
     assert db_session.query(TrustedContact).count() == initial_count
+
+
+def test_sos_delivery_outcomes_and_location_failure(client, db_session, monkeypatch):
+    """Verify alert.status and notification logs for zero contacts, SMS failure, partial delivery, and no location."""
+    from app.models.contact import TrustedContact
+    from app.services.alert_service import notification_service
+    from app.services.notifications.base import NotificationDeliveryResult
+
+    # 1. Zero trusted contacts + location failure
+    resp_zero = client.post(
+        "/api/v1/alerts",
+        json={
+            "session_id": "sess_zero_contacts",
+            "user_id": "user_zero_contacts",
+            "severity": "HIGH",
+            "trigger_source": "MANUAL_SOS",
+        },
+    )
+    assert resp_zero.status_code == 200
+    d_zero = resp_zero.json()
+    assert d_zero["status"] == "NO_CONTACTS"
+    assert d_zero["maps_link"] is None
+    assert d_zero["notifications"] == []
+
+    # Add 2 contacts for user_partial
+    db_session.add_all([
+        TrustedContact(
+            id="c_fail_1",
+            user_id="user_partial",
+            name="Contact A",
+            phone="+911111111111",
+            relationship="Sister",
+            is_primary=True,
+        ),
+        TrustedContact(
+            id="c_ok_2",
+            user_id="user_partial",
+            name="Contact B",
+            phone="+912222222222",
+            relationship="Friend",
+            is_primary=False,
+        ),
+    ])
+    db_session.commit()
+
+    # 2. All SMS fail -> status must be FAILED, never DISPATCHED
+    def mock_send_sms_all_fail(phone_number, message, data=None):
+        return NotificationDeliveryResult(
+            channel="BIRD_SMS",
+            target=phone_number,
+            status="FAILED",
+            success=False,
+            provider_message_id=None,
+            error="Bird API 503",
+        )
+
+    monkeypatch.setattr(notification_service, "send_sms", mock_send_sms_all_fail)
+    resp_fail = client.post(
+        "/api/v1/alerts",
+        json={
+            "session_id": "sess_all_fail",
+            "user_id": "user_partial",
+            "severity": "HIGH",
+            "trigger_source": "MANUAL_SOS",
+            "latitude": 12.9716,
+            "longitude": 77.5946,
+        },
+    )
+    assert resp_fail.status_code == 200
+    d_fail = resp_fail.json()
+    assert d_fail["status"] == "FAILED"
+    sms_fail_logs = [n for n in d_fail["notifications"] if n["channel"] == "BIRD_SMS"]
+    assert len(sms_fail_logs) == 2
+    assert all(n["status"] == "FAILED" for n in sms_fail_logs)
+
+    # 3. Partial delivery (1 succeeds, 1 fails) -> status PARTIAL with 1 SENT and 1 FAILED
+    def mock_send_sms_partial(phone_number, message, data=None):
+        if phone_number == "+911111111111":
+            return NotificationDeliveryResult(
+                channel="BIRD_SMS",
+                target=phone_number,
+                status="FAILED",
+                success=False,
+                error="Invalid number",
+            )
+        return NotificationDeliveryResult(
+            channel="BIRD_SMS",
+            target=phone_number,
+            status="SENT",
+            success=True,
+            provider_message_id="bird_ok_123",
+        )
+
+    monkeypatch.setattr(notification_service, "send_sms", mock_send_sms_partial)
+    resp_partial = client.post(
+        "/api/v1/alerts",
+        json={
+            "session_id": "sess_partial",
+            "user_id": "user_partial",
+            "severity": "HIGH",
+            "trigger_source": "MANUAL_SOS",
+            "latitude": 12.9716,
+            "longitude": 77.5946,
+        },
+    )
+    assert resp_partial.status_code == 200
+    d_partial = resp_partial.json()
+    assert d_partial["status"] == "PARTIAL"
+    sms_p_logs = [n for n in d_partial["notifications"] if n["channel"] == "BIRD_SMS"]
+    assert len([n for n in sms_p_logs if n["status"] == "SENT"]) == 1
+    assert len([n for n in sms_p_logs if n["status"] == "FAILED"]) == 1
+
+
+def test_sos_retrieves_persisted_emergency_contacts_for_real_user(client, db_session, monkeypatch):
+    """Real authenticated user with 2 EmergencyContact rows must have both notified even in standby session."""
+    from app.modules.safety_session.models import EmergencyContact, User
+    from app.services.alert_service import notification_service
+    from app.services.notifications.base import NotificationDeliveryResult
+
+    user = User(
+        id="real_user_uuid_1",
+        firebase_uid="fb_uid_real_1",
+        email="sandhya@example.com",
+        full_name="Sandhya Dayanithi",
+    )
+    db_session.add(user)
+    db_session.flush()
+    db_session.add_all([
+        EmergencyContact(
+            id="ec_1",
+            user_id=user.id,
+            name="Bhuvana",
+            relationship_type="Sister",
+            phone="+919876544266",
+            is_primary=True,
+        ),
+        EmergencyContact(
+            id="ec_2",
+            user_id=user.id,
+            name="San",
+            relationship_type="Friend",
+            phone="+919876549063",
+            is_primary=False,
+        ),
+    ])
+    db_session.commit()
+
+    sent_targets = []
+
+    def mock_send_sms(phone_number, message, data=None):
+        sent_targets.append(phone_number)
+        return NotificationDeliveryResult(
+            channel="BIRD_SMS",
+            target=phone_number,
+            status="SENT",
+            success=True,
+            provider_message_id=f"bird_{len(sent_targets)}",
+        )
+
+    monkeypatch.setattr(notification_service, "send_sms", mock_send_sms)
+
+    resp = client.post(
+        "/api/v1/alerts",
+        json={
+            "session_id": "session_hershield_demo",
+            "user_id": user.id,
+            "user_name": user.full_name,
+            "severity": "HIGH",
+            "trigger_source": "MANUAL_SOS",
+            "latitude": 12.9716,
+            "longitude": 77.5946,
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "DISPATCHED"
+    assert set(sent_targets) == {"+919876544266", "+919876549063"}
+    sms_logs = [n for n in data["notifications"] if n["channel"] == "BIRD_SMS"]
+    assert len(sms_logs) == 2
+    assert {n["contact_name"] for n in sms_logs} == {"Bhuvana", "San"}
+
+
 
 

@@ -104,7 +104,7 @@ export interface LocationTelemetry {
 }
 
 export type AlertSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
-export type AlertStatus = 'TRIGGERED' | 'DISPATCHED' | 'DELIVERED' | 'ACKNOWLEDGED' | 'RESOLVED' | 'DISMISSED';
+export type AlertStatus = 'TRIGGERED' | 'DISPATCHED' | 'PARTIAL' | 'DELIVERED' | 'ACKNOWLEDGED' | 'RESOLVED' | 'DISMISSED' | 'NO_CONTACTS' | 'FAILED';
 export type TriggerSource = 'AUTOMATIC_VOICE_RISK' | 'MANUAL_SOS' | 'SAFETY_CHECK_TIMEOUT' | 'DURESS_TRIGGER';
 
 export interface AlertNotificationItem {

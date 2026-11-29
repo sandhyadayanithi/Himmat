@@ -358,7 +358,9 @@ export default function DashboardPage() {
           }
         }
 
-        setUser(createUserFromAuth(me.email, me.full_name));
+        const syncedUser = createUserFromAuth(me.email, me.full_name, me.id);
+        setUser(syncedUser);
+        saveMockSession(syncedUser);
         setContacts(apiContacts.map(mapApiContact));
         setStats([
           {
@@ -1029,45 +1031,48 @@ export default function DashboardPage() {
       const smsNotifications = (alert.notifications || []).filter(
         (n) => n.channel === 'BIRD_SMS'
       );
-      const anySmsSucceeded = smsNotifications.some(
+      const smsSucceeded = smsNotifications.filter(
         (n) => n.status !== 'FAILED'
-      );
-      const allSmsFailed =
-        smsNotifications.length > 0 && !anySmsSucceeded;
+      ).length;
+      const smsTotal = smsNotifications.length;
+      const smsFailed = smsTotal - smsSucceeded;
+      const isManual = triggerSource === 'MANUAL_SOS';
 
-      if (allSmsFailed) {
+      if (smsTotal === 0 || alert.status === 'NO_CONTACTS') {
+        setTopNotification({
+          tone: 'warning',
+          message: locationAvailable
+            ? 'Location fetched successfully, but no trusted contacts were found. Alert could not be sent.'
+            : 'Location could not be fetched, and no trusted contacts were found. Alert could not be sent.',
+        });
+      } else if (smsSucceeded === 0 || alert.status === 'FAILED') {
         setTopNotification({
           tone: 'error',
-          message:
-            'SOS alert logged, but SMS delivery to trusted contacts failed. Please check contact numbers or call emergency services.',
+          message: locationAvailable
+            ? 'SOS alert created, but message delivery failed. Please check your trusted contacts.'
+            : 'Location could not be fetched. SOS alert created, but message delivery failed. Please check your trusted contacts.',
         });
-      } else if (triggerSource === 'MANUAL_SOS') {
-        if (locationAvailable) {
-          setTopNotification({
-            tone: 'success',
-            message:
-              'Location fetched successfully. SOS alert sent to your trusted contacts.',
-          });
-        } else {
-          setTopNotification({
-            tone: 'warning',
-            message: `Location fetch failed (${locationErrorReason || 'GPS unavailable'}). SOS alert sent to your trusted contacts without GPS coordinates.`,
-          });
-        }
+      } else if (smsFailed > 0) {
+        setTopNotification({
+          tone: 'warning',
+          message: `SOS alert sent to ${smsSucceeded} of ${smsTotal} trusted contacts.${
+            !locationAvailable ? ' (Location could not be fetched.)' : ''
+          }`,
+        });
+      } else if (locationAvailable) {
+        setTopNotification({
+          tone: 'success',
+          message: isManual
+            ? 'Location fetched successfully. SOS alert sent to your trusted contacts.'
+            : 'Distress detected. Location fetched successfully. SOS alert sent to your trusted contacts.',
+        });
       } else {
-        if (locationAvailable) {
-          setTopNotification({
-            tone: 'success',
-            message:
-              'Distress detected. Location fetched successfully and alert sent to your trusted contacts.',
-          });
-        } else {
-          setTopNotification({
-            tone: 'warning',
-            message:
-              'Distress detected. Alert sent to your trusted contacts without GPS coordinates (location unavailable).',
-          });
-        }
+        setTopNotification({
+          tone: 'warning',
+          message: `Location could not be fetched${
+            locationErrorReason ? ` (${locationErrorReason})` : ''
+          }, but SOS alert was sent to your trusted contacts without GPS coordinates.`,
+        });
       }
 
       setRiskEvaluation((prev) =>
