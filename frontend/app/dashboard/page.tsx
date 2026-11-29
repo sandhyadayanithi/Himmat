@@ -5,6 +5,11 @@ import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
 import { Sparkles, X } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
+import {
+  HIMMAT_SAFETY_STATE_EVENT,
+  HIMMAT_SAFETY_TOGGLE_EVENT,
+  HIMMAT_SOS_TRIGGER_EVENT,
+} from '@/components/layout/FloatingSafetyDock';
 import { WelcomeSection } from '@/components/dashboard/WelcomeSection';
 import { SafetyModeCard } from '@/components/dashboard/SafetyModeCard';
 import { StatsCard } from '@/components/dashboard/StatsCard';
@@ -945,12 +950,41 @@ export default function DashboardPage() {
 
   const isSafetyActive = safetyStatus === 'active';
 
+  const dockHandlersRef = useRef({
+    toggleSafety: () => {},
+    triggerSOS: () => {},
+  });
+  dockHandlersRef.current = {
+    toggleSafety: () => {
+      void handleToggleSafetyMode();
+    },
+    triggerSOS: () => {
+      void handleTriggerEmergency('MANUAL_SOS', 'Floating urgent SOS button clicked');
+    },
+  };
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent(HIMMAT_SAFETY_STATE_EVENT, { detail: { active: isSafetyActive } })
+    );
+  }, [isSafetyActive]);
+
+  useEffect(() => {
+    const onToggle = () => dockHandlersRef.current.toggleSafety();
+    const onSOS = () => dockHandlersRef.current.triggerSOS();
+    window.addEventListener(HIMMAT_SAFETY_TOGGLE_EVENT, onToggle);
+    window.addEventListener(HIMMAT_SOS_TRIGGER_EVENT, onSOS);
+    return () => {
+      window.removeEventListener(HIMMAT_SAFETY_TOGGLE_EVENT, onToggle);
+      window.removeEventListener(HIMMAT_SOS_TRIGGER_EVENT, onSOS);
+    };
+  }, []);
+
   return (
     <div className="min-h-screen flex flex-col bg-paper-grid">
       <Header
         user={user}
         onLogout={handleLogout}
-        onQuickSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Header quick SOS button clicked')}
       />
 
       {/* Permission Recovery Banner (when Geolocation or Push is Denied) */}
@@ -1103,32 +1137,6 @@ export default function DashboardPage() {
         }}
         onTimeout={handleSafetyCheckTimeout}
       />
-
-      {/* Sticky Quick Action Dock for Instant Reach */}
-      <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2.5">
-        <button
-          type="button"
-          onClick={handleToggleSafetyMode}
-          disabled={!isSafetyActive && !canActivateSafetyMode}
-          className={`inline-flex items-center gap-2 px-4 py-3 rounded-full border-2 border-[#1E1E1E] shadow-editorial-lg font-body text-label-md font-bold cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:opacity-50 disabled:cursor-not-allowed ${
-            isSafetyActive
-              ? 'bg-pastel-mint text-[#1E1E1E]'
-              : 'bg-pineapple-yellow text-[#1E1E1E]'
-          }`}
-        >
-          <span>{isSafetyActive ? 'Stop Safety' : 'Safety Mode'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleTriggerEmergency('MANUAL_SOS', 'Floating urgent SOS button clicked')}
-          aria-label="Trigger Urgent SOS"
-          className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-sos-coral text-white border-2 border-[#1E1E1E] shadow-editorial-lg hover:bg-[#d63b40] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none font-body text-label-lg font-bold cursor-pointer transition-all"
-        >
-          <span className="w-2.5 h-2.5 rounded-full bg-white animate-ping" aria-hidden="true" />
-          <span>SOS</span>
-        </button>
-      </div>
     </div>
   );
 }

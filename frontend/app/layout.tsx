@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { PwaRegister } from '@/components/pwa/PwaRegister';
+import { FloatingSafetyDock } from '@/components/layout/FloatingSafetyDock';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -30,6 +31,7 @@ export default function RootLayout({
       <body className="bg-light-surface text-light-on-surface font-body antialiased">
         <PwaRegister />
         {children}
+        <FloatingSafetyDock />
       </body>
     </html>
   );

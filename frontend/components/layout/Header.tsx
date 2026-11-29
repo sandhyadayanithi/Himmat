@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LogOut, Menu, Radio, X } from 'lucide-react';
+import { LogOut, Menu, X } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Sidebar } from '@/components/layout/Sidebar';
 import type { UserProfile } from '@/types/hershield';
@@ -11,7 +11,6 @@ import type { UserProfile } from '@/types/hershield';
 interface HeaderProps {
   user: UserProfile;
   onLogout: () => void;
-  onQuickSOS?: () => void;
 }
 
 const NAV_ITEMS = [
@@ -20,7 +19,7 @@ const NAV_ITEMS = [
   { href: '/profile', label: 'Profile' },
 ];
 
-export function Header({ user, onLogout, onQuickSOS }: HeaderProps) {
+export function Header({ user, onLogout }: HeaderProps) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -55,19 +54,8 @@ export function Header({ user, onLogout, onQuickSOS }: HeaderProps) {
           })}
         </nav>
 
-        {/* Quick SOS + User Avatar + Logout */}
+        {/* User Avatar + Logout */}
         <div className="flex items-center gap-2 sm:gap-3">
-          {onQuickSOS && (
-            <button
-              type="button"
-              onClick={onQuickSOS}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sos-coral text-white border-2 border-[#1E1E1E] shadow-editorial-sm hover:bg-[#d63b40] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none font-body text-label-sm font-bold cursor-pointer transition-all"
-              title="Trigger immediate emergency SOS"
-            >
-              <Radio className="w-3.5 h-3.5 animate-pulse" aria-hidden="true" />
-              <span>SOS</span>
-            </button>
-          )}
 
           <Link
             href="/profile"
