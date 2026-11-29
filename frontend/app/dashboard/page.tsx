@@ -651,22 +651,26 @@ export default function DashboardPage() {
         const confidence = res.text_analysis?.confidence ?? res.analysis_confidence ?? 0.5;
         const categoryRiskBase: Record<string, number> = {
           NORMAL_CONVERSATION: 0.05,
-          ASSERTIVE_BOUNDARY: 0.35,
-          VERBAL_CONFLICT: 0.55,
-          POSSIBLE_THREAT: 0.78,
-          POSSIBLE_DISTRESS: 0.85,
-          UNKNOWN: 0.1,
+          ASSERTIVE_BOUNDARY: 0.45,
+          VERBAL_CONFLICT: 0.62,
+          POSSIBLE_THREAT: 0.84,
+          POSSIBLE_DISTRESS: 0.9,
+          UNKNOWN: 0.08,
         };
+        const baseRisk = categoryRiskBase[category] ?? 0.08;
         const textScore =
           res.text_analysis?.distress_score ??
           res.text_distress_score ??
-          (categoryRiskBase[category] ?? 0.1) * Math.max(0.5, confidence);
+          baseRisk * (0.75 + 0.25 * Math.min(1, Math.max(0, confidence)));
 
         const rms = res.acoustic_analysis?.features?.rms_energy ?? 0;
+        const meanPitch = res.acoustic_analysis?.features?.mean_pitch ?? 0;
+        const activityRatio = res.acoustic_analysis?.features?.speech_activity_ratio ?? 0;
+        const pitchBoost = meanPitch > 220 && activityRatio > 0.2 ? 0.15 : 0;
         const acousticScore =
           res.acoustic_analysis?.distress_score ??
           res.acoustic_distress_score ??
-          Math.min(1.0, Math.max(0.0, rms * 4.0));
+          Math.min(1.0, Math.max(0.0, rms * 8.0 + pitchBoost));
 
         const d2Payload = {
           contract_version: '1.0',

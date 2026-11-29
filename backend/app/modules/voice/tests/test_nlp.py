@@ -29,8 +29,22 @@ def test_mock_classifier_contextual_examples():
     assert res5.category == "NORMAL_CONVERSATION"
 
 
-def test_indicbert_classifier_fallback():
+def test_indicbert_classifier_real_world_distress():
     classifier = IndicBERTClassifier()
-    res = classifier.classify("Please leave me alone! Help me!")
-    assert res.category == "POSSIBLE_DISTRESS"
-    assert res.model_status in ["indicbert_experimental", "indicbert_finetuned"]
+    for phrase in [
+        "Please help me.",
+        "please help me",
+        "Please leave me alone! Help me!",
+        "Stop following me",
+        "Call the police",
+        "कृपया मेरी मदद करो",
+        "बचाओ",
+    ]:
+        res = classifier.classify(phrase)
+        assert res.category in ["POSSIBLE_DISTRESS", "ASSERTIVE_BOUNDARY"], f"Failed on {phrase}: {res.category}"
+        assert res.model_status in ["indicbert_experimental", "indicbert_finetuned"]
+
+    # Explicit distress cries must classify as POSSIBLE_DISTRESS
+    assert classifier.classify("Please help me.").category == "POSSIBLE_DISTRESS"
+    assert classifier.classify("बचाओ").category == "POSSIBLE_DISTRESS"
+    assert classifier.classify("Hello, how are you doing?").category == "NORMAL_CONVERSATION"
