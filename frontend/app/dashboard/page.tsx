@@ -38,6 +38,7 @@ import {
   HIMMAT_INCOMING_PUSH_EVENT,
   pushNotificationService,
 } from '@/lib/push-notification-service';
+import { HIMMAT_ALERTS_UPDATED_EVENT } from '@/lib/use-incoming-alerts';
 import {
   clearPersistedSession,
   loadCachedStats,
@@ -171,6 +172,7 @@ export default function DashboardPage() {
   const ALERT_BANNER_STORAGE_KEY = 'hershield_active_alert_banner';
   const [activeAlert, setActiveAlert] = useState<EmergencyAlertItem | null>(null);
   const [incomingAlerts, setIncomingAlerts] = useState<IncomingAlertItem[]>([]);
+  const [dismissedBannerAlertIds, setDismissedBannerAlertIds] = useState<string[]>([]);
   const [alertExpiresAt, setAlertExpiresAt] = useState<number | null>(null);
   const [alertRemainingSeconds, setAlertRemainingSeconds] = useState<number | null>(null);
   const [topNotification, setTopNotification] = useState<{
@@ -235,16 +237,29 @@ export default function DashboardPage() {
     return () => clearInterval(pollTimer);
   }, [activeAlert]);
 
-  // Refresh incoming emergency alerts when a foreground push arrives
+  // Refresh incoming emergency alerts when a foreground push arrives, alerts are updated, or periodically
   useEffect(() => {
-    const onIncomingPush = () => {
+    const refreshIncoming = () => {
       void apiClient
         .listIncomingAlerts(20)
         .then((res) => setIncomingAlerts(res.alerts || []))
         .catch(() => undefined);
     };
-    window.addEventListener(HIMMAT_INCOMING_PUSH_EVENT, onIncomingPush);
-    return () => window.removeEventListener(HIMMAT_INCOMING_PUSH_EVENT, onIncomingPush);
+
+    window.addEventListener(HIMMAT_INCOMING_PUSH_EVENT, refreshIncoming);
+    window.addEventListener(HIMMAT_ALERTS_UPDATED_EVENT, refreshIncoming);
+
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        refreshIncoming();
+      }
+    }, 15000);
+
+    return () => {
+      window.removeEventListener(HIMMAT_INCOMING_PUSH_EVENT, refreshIncoming);
+      window.removeEventListener(HIMMAT_ALERTS_UPDATED_EVENT, refreshIncoming);
+      clearInterval(interval);
+    };
   }, []);
 
   useEffect(() => {
@@ -1251,11 +1266,23 @@ export default function DashboardPage() {
     };
   }, []);
 
+  const unacknowledgedIncomingCount = incomingAlerts.filter(
+    (a) => a.alert_status !== 'RESOLVED' && a.notification_status !== 'ACKNOWLEDGED'
+  ).length;
+
+  const activeUnacknowledgedIncoming = incomingAlerts.filter(
+    (a) =>
+      a.alert_status !== 'RESOLVED' &&
+      a.notification_status !== 'ACKNOWLEDGED' &&
+      !dismissedBannerAlertIds.includes(a.alert_id)
+  );
+
   return (
     <div className="min-h-screen flex flex-col bg-paper-grid">
       <Header
         user={user}
         onLogout={handleLogout}
+        unacknowledgedAlertsCount={unacknowledgedIncomingCount}
       />
 
       {/* Non-blocking Top-Level SOS / Distress Notification Banner */}
@@ -1341,77 +1368,74 @@ export default function DashboardPage() {
 
       {/* Main Dashboard Content */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-md sm:py-gutter-lg flex flex-col gap-gutter-lg pb-24">
-        {/* Persistent In-App Incoming Emergency Alerts (from trusted contacts) */}
-        {incomingAlerts.filter((a) => a.alert_status !== 'RESOLVED').length > 0 && (
-          <section aria-label="Incoming emergency alerts" className="flex flex-col gap-3">
-            {incomingAlerts
-              .filter((a) => a.alert_status !== 'RESOLVED')
-              .slice(0, 3)
-              .map((inc) => (
-                <div
-                  key={inc.notification_id}
-                  className="rounded-xl border-2 border-[#1E1E1E] bg-danger-tint shadow-editorial px-gutter-md py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="flex items-start gap-3">
-                    <span className="w-9 h-9 rounded-lg bg-sos-coral border-2 border-[#1E1E1E] text-white flex items-center justify-center shrink-0 animate-pulse">
-                      <BellRing className="w-4 h-4" aria-hidden="true" />
+        {/* Compact, Prominent Incoming SOS Alert Banner (Dismissible, doesn't cancel alert) */}
+        {activeUnacknowledgedIncoming.length > 0 && (
+          <section
+            role="alert"
+            aria-label="Active emergency notification"
+            className="rounded-xl border-2 border-[#1E1E1E] bg-danger-tint shadow-editorial px-4 py-3 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in"
+          >
+            <div className="flex items-start sm:items-center gap-3">
+              <span className="w-9 h-9 rounded-lg bg-sos-coral border-2 border-[#1E1E1E] text-white flex items-center justify-center shrink-0 animate-pulse">
+                <BellRing className="w-5 h-5" aria-hidden="true" />
+              </span>
+              <div className="flex flex-col">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-serif font-bold text-base sm:text-lg text-on-danger">
+                    Emergency SOS from {activeUnacknowledgedIncoming[0].sender_name}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-sos-coral text-white font-mono text-[11px] font-bold border border-[#1E1E1E]">
+                    {activeUnacknowledgedIncoming[0].severity}
+                  </span>
+                  {activeUnacknowledgedIncoming.length > 1 && (
+                    <span className="px-2 py-0.5 rounded bg-pastel-butter text-[#1E1E1E] font-mono text-[11px] font-bold border border-[#1E1E1E]">
+                      +{activeUnacknowledgedIncoming.length - 1} more
                     </span>
-                    <div className="flex flex-col gap-0.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-serif font-bold text-base sm:text-lg text-on-danger">
-                          SOS Alert from {inc.sender_name}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-white border border-[#1E1E1E] font-mono text-[11px] font-bold">
-                          {inc.severity}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-pastel-butter border border-[#1E1E1E] font-mono text-[11px] font-bold">
-                          {inc.notification_status}
-                        </span>
-                      </div>
-                      <p className="font-body text-xs text-light-on-surface-variant">
-                        {inc.created_at
-                          ? new Date(inc.created_at).toLocaleString('en-IN')
-                          : 'Just now'}
-                        {inc.address && inc.address !== 'Location unavailable'
-                          ? ` · ${inc.address}`
-                          : ''}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/alerts?id=${encodeURIComponent(inc.alert_id)}`}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border-2 border-[#1E1E1E] font-body text-xs font-bold text-[#1E1E1E] hover:bg-pastel-butter"
-                    >
-                      <span>View Emergency</span>
-                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                    </Link>
-                    {inc.notification_status !== 'ACKNOWLEDGED' && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await apiClient.acknowledgeAlert(inc.alert_id);
-                            setIncomingAlerts((prev) =>
-                              prev.map((x) =>
-                                x.alert_id === inc.alert_id
-                                  ? { ...x, notification_status: 'ACKNOWLEDGED' }
-                                  : x
-                              )
-                            );
-                          } catch {
-                            // Ignore transient error
-                          }
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pineapple-yellow border-2 border-[#1E1E1E] font-body text-xs font-bold text-[#1E1E1E] hover:opacity-90 cursor-pointer"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>I&apos;m responding</span>
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
-              ))}
+                <p className="font-body text-xs text-light-on-surface-variant flex flex-wrap items-center gap-1.5 mt-0.5">
+                  <span>
+                    Immediate assistance requested ·{' '}
+                    {activeUnacknowledgedIncoming[0].created_at
+                      ? new Date(activeUnacknowledgedIncoming[0].created_at).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : 'Just now'}
+                  </span>
+                  {activeUnacknowledgedIncoming[0].address &&
+                    activeUnacknowledgedIncoming[0].address !== 'Location unavailable' && (
+                      <span className="font-medium text-[#1E1E1E]">
+                        · {activeUnacknowledgedIncoming[0].address}
+                      </span>
+                    )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+              <Link
+                href={`/alerts?id=${encodeURIComponent(activeUnacknowledgedIncoming[0].alert_id)}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border-2 border-[#1E1E1E] shadow-editorial-sm font-body text-xs font-bold text-[#1E1E1E] hover:bg-pastel-butter transition-colors"
+              >
+                <span>View SOS</span>
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setDismissedBannerAlertIds((prev) => [
+                    ...prev,
+                    activeUnacknowledgedIncoming[0].alert_id,
+                  ]);
+                }}
+                aria-label="Dismiss banner"
+                title="Dismiss banner"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/80 border-2 border-[#1E1E1E] text-[#1E1E1E] hover:bg-light-surface-container transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </section>
         )}
 
