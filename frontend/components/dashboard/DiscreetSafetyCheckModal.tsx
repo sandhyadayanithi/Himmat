@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -34,6 +34,12 @@ export function DiscreetSafetyCheckModal({
   const [timeLeft, setTimeLeft] = useState(timeoutSeconds);
   const [enteredPin, setEnteredPin] = useState('');
   const [showPinInput, setShowPinInput] = useState(false);
+  const onTimeoutRef = useRef(onTimeout);
+  const hasTimedOutRef = useRef(false);
+
+  useEffect(() => {
+    onTimeoutRef.current = onTimeout;
+  }, [onTimeout]);
 
   // Keyboard navigation & accessibility
   const handleKeyDown = useCallback(
@@ -56,22 +62,23 @@ export function DiscreetSafetyCheckModal({
       setTimeLeft(timeoutSeconds);
       setEnteredPin('');
       setShowPinInput(false);
+      hasTimedOutRef.current = false;
       return;
     }
 
     const timer = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer);
-          onTimeout();
-          return 0;
-        }
-        return prev - 1;
-      });
+      setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [isOpen, timeoutSeconds, onTimeout]);
+  }, [isOpen, timeoutSeconds]);
+
+  useEffect(() => {
+    if (isOpen && timeLeft === 0 && !hasTimedOutRef.current) {
+      hasTimedOutRef.current = true;
+      onTimeoutRef.current();
+    }
+  }, [isOpen, timeLeft]);
 
   if (!isOpen) return null;
 
