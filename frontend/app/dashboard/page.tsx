@@ -13,7 +13,6 @@ import { LocationMapCard, type GpsStatusState } from '@/components/dashboard/Loc
 import { RiskMonitoringCard } from '@/components/dashboard/RiskMonitoringCard';
 import { DiscreetSafetyCheckModal } from '@/components/dashboard/DiscreetSafetyCheckModal';
 import { EmergencyAlertStatusCard } from '@/components/dashboard/EmergencyAlertStatusCard';
-import { TrustedContactsDashboard } from '@/components/dashboard/TrustedContactsDashboard';
 import { PermissionRecoveryBanner } from '@/components/dashboard/PermissionRecoveryBanner';
 import { VoiceModuleContainer } from '@/features/voice-intelligence/components/VoiceModuleContainer';
 import type { VoiceAnalyzeResponse } from '@/features/voice-intelligence/types/voice';
@@ -1049,14 +1048,7 @@ export default function DashboardPage() {
           onTriggerSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Hero urgent SOS button clicked')}
         />
 
-        {/* D2 Real-Time Voice Intelligence Engine */}
-        <VoiceModuleContainer
-          isSafetyActive={isSafetyActive}
-          sessionId={activeSessionId || 'session_hershield_demo'}
-          onAnalysisComplete={handleVoiceAnalysisComplete}
-        />
-
-        {/* 4. Live Monitoring & Risk Status */}
+        {/* 4. Live Safety Status */}
         <RiskMonitoringCard
           evaluation={riskEvaluation}
           isEvaluating={isEvaluating}
@@ -1064,20 +1056,20 @@ export default function DashboardPage() {
           onSimulateD2Chunk={handleSimulateD2Chunk}
         />
 
-        {/* 5. Emergency Alert Status */}
+        {/* 5. Voice Protection */}
+        <VoiceModuleContainer
+          isSafetyActive={isSafetyActive}
+          sessionId={activeSessionId || 'session_hershield_demo'}
+          onAnalysisComplete={handleVoiceAnalysisComplete}
+        />
+
+        {/* 6. Emergency Alert Status */}
         <EmergencyAlertStatusCard
           activeAlert={activeAlert}
-          contacts={contacts}
           location={location}
           identifiedAddress={identifiedAddress}
           onResolveAlert={handleResolveAlert}
           onTriggerManualSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Manual SOS button clicked')}
-        />
-
-        {/* 6. Trusted Contacts & Notification Status */}
-        <TrustedContactsDashboard
-          contacts={contacts}
-          onSendTestPing={handleSendTestPing}
         />
 
         {/* 7. Quick Status Cards and Safety Tips */}
