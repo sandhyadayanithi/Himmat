@@ -41,3 +41,5 @@ firebase_service_account.json
 
 # TypeScript build cache
 *.tsbuildinfo
+
+google-services.json
