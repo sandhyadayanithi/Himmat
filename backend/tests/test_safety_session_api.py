@@ -159,7 +159,7 @@ def test_safety_session_lifecycle() -> None:
     session = create_resp.json()
     session_id = session["session_id"]
     assert session["status"] == "created"
-    assert session["voice_monitoring_state"] == "mock_standby"
+    assert session["voice_monitoring_state"] == "standby"
 
     # Activate session
     activate_resp = req(
@@ -172,8 +172,8 @@ def test_safety_session_lifecycle() -> None:
     assert activated["status"] == "active"
     assert activated["started_at"] is not None
     assert activated["started_at"].endswith("+05:30")
-    assert activated["voice_monitoring_state"] == "mock_active"
-    assert activated["location_monitoring_state"] == "mock_active"
+    assert activated["voice_monitoring_state"] == "active"
+    assert activated["location_monitoring_state"] == "active"
 
     # Stop session
     stop_resp = req(
@@ -186,7 +186,7 @@ def test_safety_session_lifecycle() -> None:
     assert stopped["status"] == "stopped"
     assert stopped["ended_at"] is not None
     assert stopped["ended_at"].endswith("+05:30")
-    assert stopped["voice_monitoring_state"] == "mock_stopped"
+    assert stopped["voice_monitoring_state"] == "stopped"
 
     # Cannot reactivate a stopped session
     reactivate_resp = req(

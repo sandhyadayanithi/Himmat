@@ -103,10 +103,10 @@ class SafetySession(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     duration_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     voice_monitoring_state: Mapped[str] = mapped_column(
-        String(32), default="mock_standby", nullable=False
+        String(32), default="standby", nullable=False
     )
     location_monitoring_state: Mapped[str] = mapped_column(
-        String(32), default="mock_standby", nullable=False
+        String(32), default="standby", nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now_ist, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

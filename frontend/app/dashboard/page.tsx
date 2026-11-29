@@ -809,7 +809,7 @@ export default function DashboardPage() {
           status: 'active',
           startedAt: nowIso,
           endedAt: null,
-          voiceMonitoringState: 'mock_active',
+          voiceMonitoringState: 'active',
           locationMonitoringState: 'active',
           updatedAt: nowIso,
         });

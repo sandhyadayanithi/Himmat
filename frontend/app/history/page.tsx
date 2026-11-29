@@ -77,6 +77,11 @@ function formatSessionDurationText(startIso?: string | null, endIso?: string | n
   return `${secs}s`;
 }
 
+function formatMonitoringState(state?: string | null): string {
+  if (!state) return 'stopped';
+  return state.replace(/^mock_/, '');
+}
+
 function getTriggerLabel(triggerSource: string): {
   label: string;
   isAutomatic: boolean;
@@ -417,7 +422,8 @@ export default function SafetyHistoryPage() {
                         <div>
                           <span className="text-light-on-surface-variant block">Monitoring</span>
                           <span className="font-body font-semibold text-[#1E1E1E]">
-                            GPS: {s.location_monitoring_state} · Voice: {s.voice_monitoring_state}
+                            GPS: {formatMonitoringState(s.location_monitoring_state)} · Voice:{' '}
+                            {formatMonitoringState(s.voice_monitoring_state)}
                           </span>
                         </div>
                       </div>

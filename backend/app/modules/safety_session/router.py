@@ -481,15 +481,15 @@ def create_session(
             started = _to_ist(active.started_at)
             assert started is not None
             active.duration_seconds = max(0, int((now - started).total_seconds()))
-        active.voice_monitoring_state = "mock_stopped"
-        active.location_monitoring_state = "mock_stopped"
+        active.voice_monitoring_state = "stopped"
+        active.location_monitoring_state = "stopped"
 
     session = SafetySession(
         user_id=current_user.id,
         status="active" if activate_now else "created",
         started_at=now if activate_now else None,
-        voice_monitoring_state="mock_active" if activate_now else "mock_standby",
-        location_monitoring_state="mock_active" if activate_now else "mock_standby",
+        voice_monitoring_state="active" if activate_now else "standby",
+        location_monitoring_state="active" if activate_now else "standby",
     )
     db.add(session)
     db.commit()
@@ -536,8 +536,8 @@ def stop_active_session(
             started = _to_ist(active.started_at)
             if started:
                 active.duration_seconds = max(0, int((now - started).total_seconds()))
-        active.voice_monitoring_state = "mock_stopped"
-        active.location_monitoring_state = "mock_stopped"
+        active.voice_monitoring_state = "stopped"
+        active.location_monitoring_state = "stopped"
         last_finalized = active
 
     db.commit()
@@ -599,8 +599,8 @@ def update_session_status(
         if session.status == "created":
             session.status = "active"
             session.started_at = now
-            session.voice_monitoring_state = "mock_active"
-            session.location_monitoring_state = "mock_active"
+            session.voice_monitoring_state = "active"
+            session.location_monitoring_state = "active"
 
     elif payload.status == "stopped":
         # Finalize this session
@@ -610,8 +610,8 @@ def update_session_status(
             started = _to_ist(session.started_at)
             if started:
                 session.duration_seconds = max(0, int((now - started).total_seconds()))
-        session.voice_monitoring_state = "mock_stopped"
-        session.location_monitoring_state = "mock_stopped"
+        session.voice_monitoring_state = "stopped"
+        session.location_monitoring_state = "stopped"
 
         # Also finalize any other active sessions for this user to guarantee clean state
         stale_active = (
@@ -630,8 +630,8 @@ def update_session_status(
                 started = _to_ist(st.started_at)
                 if started:
                     st.duration_seconds = max(0, int((now - started).total_seconds()))
-            st.voice_monitoring_state = "mock_stopped"
-            st.location_monitoring_state = "mock_stopped"
+            st.voice_monitoring_state = "stopped"
+            st.location_monitoring_state = "stopped"
 
     db.commit()
     db.refresh(session)
