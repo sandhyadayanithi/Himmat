@@ -576,7 +576,7 @@ export default function DashboardPage() {
     }
   }, []);
 
-  // Toggle Safety Mode (combining D1 session persistence and D3 location & risk)
+  // Toggle Safety Mode (optimistic UI + single-request activation for instant response)
   const handleToggleSafetyMode = async () => {
     if (safetyStatus === 'inactive') {
       if (!canActivateSafetyMode) {
@@ -588,45 +588,56 @@ export default function DashboardPage() {
       }
 
       const nowIso = new Date().toISOString();
-      let sessionId = `session_${Date.now()}`;
+      const tempSessionId = `session_${Date.now()}`;
 
-      try {
-        const created = await apiClient.createSession(false);
-        const activated = await apiClient.updateSession(created.session_id, 'active');
-        sessionId = activated.session_id;
-        await refreshDashboardStats();
-      } catch {
-        // Fallback to local session ID when offline
-      }
-
-      setActiveSessionId(sessionId);
+      // Immediate optimistic UI transition
+      setActiveSessionId(tempSessionId);
       setElapsedSeconds(0);
       setSafetyStatus('active');
 
-      await savePersistedSession({
-        sessionId,
-        status: 'active',
-        startedAt: nowIso,
-        endedAt: null,
-        voiceMonitoringState: 'mock_active',
-        locationMonitoringState: 'active',
-        updatedAt: nowIso,
-      });
-    } else {
-      if (activeSessionId && !activeSessionId.startsWith('session_')) {
+      // Persist in background without blocking the UI
+      void (async () => {
+        let sessionId = tempSessionId;
         try {
-          await apiClient.updateSession(activeSessionId, 'stopped');
-          await refreshDashboardStats();
+          const activated = await apiClient.createSession(true);
+          sessionId = activated.session_id;
+          setActiveSessionId(sessionId);
+          void refreshDashboardStats();
         } catch {
-          // Proceed with local stop
+          // Keep local session ID when offline
         }
-      }
 
+        await savePersistedSession({
+          sessionId,
+          status: 'active',
+          startedAt: nowIso,
+          endedAt: null,
+          voiceMonitoringState: 'mock_active',
+          locationMonitoringState: 'active',
+          updatedAt: nowIso,
+        });
+      })();
+    } else {
+      const stoppingSessionId = activeSessionId;
+
+      // Immediate optimistic UI transition
       setActiveSessionId(null);
       setSafetyStatus('inactive');
       setElapsedSeconds(0);
       setRiskEvaluation(null);
-      await clearPersistedSession();
+
+      // Persist stop + refresh stats in background without blocking the UI
+      void (async () => {
+        if (stoppingSessionId && !stoppingSessionId.startsWith('session_')) {
+          try {
+            await apiClient.updateSession(stoppingSessionId, 'stopped');
+            void refreshDashboardStats();
+          } catch {
+            // Proceed with local stop
+          }
+        }
+        await clearPersistedSession();
+      })();
     }
   };
 
