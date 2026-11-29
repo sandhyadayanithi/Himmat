@@ -7,16 +7,18 @@ import {
   CheckCircle,
   Copy,
   MapPin,
+  Phone,
   Radio,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import type { EmergencyAlertItem, LocationTelemetry } from '@/types/hershield';
+import type { EmergencyAlertItem, EmergencyContact, LocationTelemetry } from '@/types/hershield';
 
 interface EmergencyAlertStatusCardProps {
   activeAlert: EmergencyAlertItem | null;
+  contacts?: EmergencyContact[];
   location?: LocationTelemetry | null;
   identifiedAddress?: string | null;
   onResolveAlert: (alertId: string, notes?: string) => void;
@@ -25,6 +27,7 @@ interface EmergencyAlertStatusCardProps {
 
 export function EmergencyAlertStatusCard({
   activeAlert,
+  contacts = [],
   location = null,
   identifiedAddress = null,
   onResolveAlert,
@@ -187,9 +190,40 @@ export function EmergencyAlertStatusCard({
               <span className="w-1.5 h-1.5 rounded-full bg-sos-coral" />
             </span>
             <span>
-              Alert sent to {activeAlert.notifications.length || 2} trusted contacts
+              {contacts.length > 0
+                ? `Alert sent to ${contacts.length} trusted ${contacts.length === 1 ? 'contact' : 'contacts'}`
+                : 'No emergency contacts saved in database yet'}
             </span>
           </div>
+
+          {contacts.length > 0 && (
+            <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {contacts.map((contact) => (
+                <div
+                  key={contact.id}
+                  className="p-2.5 rounded-lg bg-light-surface-container-low border border-[#1E1E1E] flex items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-full bg-pastel-butter border border-[#1E1E1E] text-[#1E1E1E] font-serif text-label-sm font-bold flex items-center justify-center shrink-0">
+                      {contact.initials}
+                    </span>
+                    <div className="flex flex-col min-w-0">
+                      <span className="font-title text-label-md font-bold text-[#1E1E1E] truncate">
+                        {contact.name}
+                      </span>
+                      <span className="font-mono text-[11px] text-light-on-surface-variant flex items-center gap-1 truncate">
+                        <Phone className="w-3 h-3 shrink-0" />
+                        {contact.phone}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-pastel-mint border border-[#1E1E1E] text-[10px] font-semibold text-[#1E1E1E] shrink-0">
+                    {contact.relationship}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Live Tracking Link Share */}

@@ -808,15 +808,21 @@ export default function DashboardPage() {
       : `${notes} — Location unavailable; SOS dispatched without GPS coordinates`;
 
     try {
-      const alert = await apiClient.triggerAlert({
-        session_id: currSess,
-        severity: 'HIGH',
-        trigger_source: triggerSource,
-        latitude: locationAvailable ? location.latitude : null,
-        longitude: locationAvailable ? location.longitude : null,
-        notes: finalNotes,
-        idempotency_key: `sos_${currSess}_${Date.now()}`,
-      });
+      const [alert, latestContacts] = await Promise.all([
+        apiClient.triggerAlert({
+          session_id: currSess,
+          severity: 'HIGH',
+          trigger_source: triggerSource,
+          latitude: locationAvailable ? location.latitude : null,
+          longitude: locationAvailable ? location.longitude : null,
+          notes: finalNotes,
+          idempotency_key: `sos_${currSess}_${Date.now()}`,
+        }),
+        apiClient.listContacts().catch(() => null),
+      ]);
+      if (latestContacts) {
+        setContacts(latestContacts.map(mapApiContact));
+      }
       setActiveAlert({
         ...alert,
         address: alert.address ?? (locationAvailable ? identifiedAddress : null),
@@ -999,6 +1005,7 @@ export default function DashboardPage() {
         {/* 5. Emergency Alert Status */}
         <EmergencyAlertStatusCard
           activeAlert={activeAlert}
+          contacts={contacts}
           location={location}
           identifiedAddress={identifiedAddress}
           onResolveAlert={handleResolveAlert}
