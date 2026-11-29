@@ -162,11 +162,38 @@ export default function DashboardPage() {
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
 
   // D3: Alerts & Top-level Notification State
+  const ALERT_CARD_TTL_MS = 120_000;
+  const ALERT_BANNER_STORAGE_KEY = 'hershield_active_alert_banner';
   const [activeAlert, setActiveAlert] = useState<EmergencyAlertItem | null>(null);
+  const [alertExpiresAt, setAlertExpiresAt] = useState<number | null>(null);
+  const [alertRemainingSeconds, setAlertRemainingSeconds] = useState<number | null>(null);
   const [topNotification, setTopNotification] = useState<{
     message: string;
     tone: 'success' | 'error' | 'warning';
   } | null>(null);
+
+  // Persist 2-minute dashboard card visibility across navigation without cancelling SOS
+  useEffect(() => {
+    if (!activeAlert || activeAlert.status === 'RESOLVED' || !alertExpiresAt) {
+      setAlertRemainingSeconds(null);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const remainingMs = alertExpiresAt - Date.now();
+      if (remainingMs <= 0) {
+        setAlertRemainingSeconds(0);
+        setActiveAlert(null);
+        setAlertExpiresAt(null);
+      } else {
+        setAlertRemainingSeconds(Math.ceil(remainingMs / 1000));
+      }
+    };
+
+    updateRemaining();
+    const interval = setInterval(updateRemaining, 1000);
+    return () => clearInterval(interval);
+  }, [activeAlert, alertExpiresAt]);
 
   useEffect(() => {
     if (!topNotification) return;
@@ -287,11 +314,49 @@ export default function DashboardPage() {
       saveMockSession(profile);
 
       try {
-        const [me, apiContacts, apiSessions] = await Promise.all([
+        const [me, apiContacts, apiSessions, myAlertsRes] = await Promise.all([
           apiClient.getMe(),
           apiClient.listContacts(),
           apiClient.listSessions(),
+          apiClient.listMyAlerts(5).catch(() => ({ total: 0, alerts: [] })),
         ]);
+
+        // Restore unresolved alert card only if its 2-minute visibility window is still active
+        const latestAlert = (myAlertsRes.alerts || []).find((a) => a.status !== 'RESOLVED');
+        if (latestAlert) {
+          let expiresAt: number | null = null;
+          try {
+            const raw = localStorage.getItem(ALERT_BANNER_STORAGE_KEY);
+            if (raw) {
+              const parsed = JSON.parse(raw) as { alertId?: string; expiresAt?: number };
+              if (parsed.alertId === latestAlert.alert_id && typeof parsed.expiresAt === 'number') {
+                expiresAt = parsed.expiresAt;
+              }
+            }
+          } catch {
+            // Ignore malformed storage
+          }
+
+          if (expiresAt === null && latestAlert.created_at) {
+            const createdMs = Date.parse(latestAlert.created_at);
+            if (!Number.isNaN(createdMs)) {
+              expiresAt = createdMs + ALERT_CARD_TTL_MS;
+              try {
+                localStorage.setItem(
+                  ALERT_BANNER_STORAGE_KEY,
+                  JSON.stringify({ alertId: latestAlert.alert_id, expiresAt })
+                );
+              } catch {
+                // Ignore storage quota errors
+              }
+            }
+          }
+
+          if (expiresAt && expiresAt > Date.now()) {
+            setActiveAlert(latestAlert);
+            setAlertExpiresAt(expiresAt);
+          }
+        }
 
         setUser(createUserFromAuth(me.email, me.full_name));
         setContacts(apiContacts.map(mapApiContact));
@@ -945,10 +1010,21 @@ export default function DashboardPage() {
         setContacts(latestContacts.map(mapApiContact));
       }
 
-      setActiveAlert({
+      const resolvedAlert: EmergencyAlertItem = {
         ...alert,
         address: alert.address ?? targetAddress,
-      });
+      };
+      const expiresAt = Date.now() + ALERT_CARD_TTL_MS;
+      try {
+        localStorage.setItem(
+          ALERT_BANNER_STORAGE_KEY,
+          JSON.stringify({ alertId: resolvedAlert.alert_id, expiresAt })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      setActiveAlert(resolvedAlert);
+      setAlertExpiresAt(expiresAt);
 
       const smsNotifications = (alert.notifications || []).filter(
         (n) => n.channel === 'BIRD_SMS'
@@ -1017,7 +1093,14 @@ export default function DashboardPage() {
 
   const handleResolveAlert = async (alertId: string, notes?: string) => {
     await apiClient.resolveAlert(alertId, notes || 'User confirmed safe');
+    try {
+      localStorage.removeItem(ALERT_BANNER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     setActiveAlert(null);
+    setAlertExpiresAt(null);
+    setAlertRemainingSeconds(null);
     setRiskEvaluation((prev) =>
       prev
         ? {
@@ -1196,36 +1279,46 @@ export default function DashboardPage() {
           }}
         />
 
-        {/* 3. Safety Mode & Urgent SOS activation card */}
-        <SafetyModeCard
-          status={safetyStatus}
-          elapsedSeconds={elapsedSeconds}
-          canActivate={canActivateSafetyMode}
-          activationRequirementMessage={activationRequirementMessage}
-          onEnableLocation={
-            locationPermission !== 'denied' && locationPermission !== 'unsupported'
-              ? () => startLocationWatch()
-              : undefined
-          }
-          voiceMonitoring={{
-            label: 'Voice',
-            detail: isSafetyActive ? 'Listening' : 'Standby',
-            isMock: false,
-            active: isSafetyActive,
-          }}
-          locationMonitoring={{
-            label: 'Location',
-            detail: isLiveTracking && hasValidLocation
-              ? 'Live GPS'
-              : hasValidLocation
-              ? 'Saved'
-              : 'Waiting',
-            isMock: false,
-            active: isLiveTracking && hasValidLocation,
-          }}
-          onToggle={handleToggleSafetyMode}
-          onTriggerSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Hero urgent SOS button clicked')}
-        />
+        {/* 3. Safety Mode & Urgent SOS activation card + Connected Emergency Alert Active card */}
+        <div className="flex flex-col gap-3">
+          <SafetyModeCard
+            status={safetyStatus}
+            elapsedSeconds={elapsedSeconds}
+            canActivate={canActivateSafetyMode}
+            activationRequirementMessage={activationRequirementMessage}
+            onEnableLocation={
+              locationPermission !== 'denied' && locationPermission !== 'unsupported'
+                ? () => startLocationWatch()
+                : undefined
+            }
+            voiceMonitoring={{
+              label: 'Voice',
+              detail: isSafetyActive ? 'Listening' : 'Standby',
+              isMock: false,
+              active: isSafetyActive,
+            }}
+            locationMonitoring={{
+              label: 'Location',
+              detail: isLiveTracking && hasValidLocation
+                ? 'Live GPS'
+                : hasValidLocation
+                ? 'Saved'
+                : 'Waiting',
+              isMock: false,
+              active: isLiveTracking && hasValidLocation,
+            }}
+            onToggle={handleToggleSafetyMode}
+            onTriggerSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Hero urgent SOS button clicked')}
+          />
+
+          {activeAlert && activeAlert.status !== 'RESOLVED' && (
+            <EmergencyAlertStatusCard
+              activeAlert={activeAlert}
+              remainingSeconds={alertRemainingSeconds}
+              onResolveAlert={handleResolveAlert}
+            />
+          )}
+        </div>
 
         {/* 4. Live Safety Status */}
         <RiskMonitoringCard
@@ -1241,17 +1334,6 @@ export default function DashboardPage() {
           sessionId={activeSessionId || 'session_hershield_demo'}
           onAnalysisComplete={handleVoiceAnalysisComplete}
         />
-
-        {/* Active Emergency Alert Banner (only shown during active emergency) */}
-        {activeAlert && activeAlert.status !== 'RESOLVED' && (
-          <EmergencyAlertStatusCard
-            activeAlert={activeAlert}
-            location={location}
-            identifiedAddress={identifiedAddress}
-            onResolveAlert={handleResolveAlert}
-            onTriggerManualSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Manual SOS button clicked')}
-          />
-        )}
 
         {/* 7. Quick Status Cards and Safety Tips */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-start">
