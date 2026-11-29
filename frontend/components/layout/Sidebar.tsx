@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 
 interface SidebarProps {
   onClose: () => void;
@@ -41,14 +41,6 @@ export function Sidebar({ onClose, onLogout, unacknowledgedAlertsCount = 0 }: Si
               }`}
             >
               <div className="flex items-center gap-2">
-                {item.isEmergency && (
-                  <Bell
-                    className={`w-4 h-4 ${
-                      unacknowledgedAlertsCount > 0 ? 'text-sos-coral animate-pulse' : 'text-[#1E1E1E]'
-                    }`}
-                    aria-hidden="true"
-                  />
-                )}
                 <span>{item.label}</span>
               </div>
               {item.isEmergency && unacknowledgedAlertsCount > 0 && (

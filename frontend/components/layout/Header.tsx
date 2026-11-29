@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, LogOut, Menu, X } from 'lucide-react';
+import { LogOut, Menu, X } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { useIncomingAlerts } from '@/lib/use-incoming-alerts';
@@ -59,14 +59,6 @@ export function Header({ user, onLogout, unacknowledgedAlertsCount }: HeaderProp
                     : 'text-light-on-surface-variant hover:text-[#1E1E1E] hover:bg-light-surface-container text-label-md border-2 border-transparent'
                 }`}
               >
-                {item.isEmergency && (
-                  <Bell
-                    className={`w-4 h-4 transition-colors ${
-                      effectiveCount > 0 ? 'text-sos-coral animate-pulse' : 'text-[#1E1E1E]'
-                    }`}
-                    aria-hidden="true"
-                  />
-                )}
                 <span>{item.label}</span>
                 {item.isEmergency && effectiveCount > 0 && (
                   <span
