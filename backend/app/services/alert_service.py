@@ -358,10 +358,25 @@ class AlertService:
         trigger_source: Optional[str] = None,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
+        user_ids: Optional[List[str]] = None,
+        session_ids: Optional[List[str]] = None,
         limit: int = 50,
     ) -> AlertListResponse:
-        """Fetch alert history with rich filtering by session, status, severity, trigger source, and date range."""
+        """Fetch alert history with rich filtering by user, session, status, severity, trigger source, and date range."""
+        from sqlalchemy import or_
+
         query = db.query(AlertEvent).order_by(desc(AlertEvent.created_at))
+        if user_ids is not None or session_ids is not None:
+            ownership_clauses = []
+            if user_ids:
+                ownership_clauses.append(AlertEvent.user_id.in_(user_ids))
+            if session_ids:
+                ownership_clauses.append(AlertEvent.session_id.in_(session_ids))
+            if ownership_clauses:
+                query = query.filter(or_(*ownership_clauses))
+            else:
+                return AlertListResponse(total=0, alerts=[])
+
         if session_id:
             query = query.filter(AlertEvent.session_id == session_id)
         if status:

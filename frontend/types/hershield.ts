@@ -126,10 +126,12 @@ export interface EmergencyAlertItem {
   status: AlertStatus;
   trigger_source: TriggerSource;
   user_id?: string;
+  user_name?: string | null;
   risk_score?: number | null;
   latitude?: number | null;
   longitude?: number | null;
   address?: string | null;
+  maps_link?: string | null;
   notes?: string | null;
   created_at: string;
   resolved_at?: string | null;

@@ -14,8 +14,8 @@ interface HeaderProps {
 }
 
 const NAV_ITEMS = [
-  { href: '/dashboard', label: 'Dashboard' },
   { href: '/contacts', label: 'Trusted Contacts' },
+  { href: '/history', label: 'Safety History' },
 ];
 
 export function Header({ user, onLogout }: HeaderProps) {

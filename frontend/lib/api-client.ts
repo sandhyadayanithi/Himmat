@@ -281,6 +281,12 @@ export const apiClient = {
   },
 
   /**
+   * Fetch authenticated user's persisted SOS/distress alert history.
+   */
+  listMyAlerts: (limit = 100) =>
+    apiFetch<{ total: number; alerts: EmergencyAlertItem[] }>(`/api/v1/alerts/my?limit=${limit}`),
+
+  /**
    * Fetch alert events history.
    */
   async getAlerts(sessionId?: string): Promise<{ total: number; alerts: EmergencyAlertItem[] }> {

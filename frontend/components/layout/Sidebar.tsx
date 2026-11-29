@@ -11,8 +11,8 @@ interface SidebarProps {
 }
 
 const NAV_ITEMS = [
-  { href: '/dashboard', label: 'Dashboard' },
   { href: '/contacts', label: 'Trusted Contacts' },
+  { href: '/history', label: 'Safety History' },
 ];
 
 export function Sidebar({ onClose, onLogout }: SidebarProps) {

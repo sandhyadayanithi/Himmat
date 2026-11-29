@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Header
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.modules.safety_session.models import SafetySession, User
 from app.schemas.alert import (
     AlertCreateRequest,
     AlertResponse,
@@ -12,6 +13,7 @@ from app.schemas.alert import (
     AlertResolveRequest,
 )
 from app.services.alert_service import alert_service
+from app.shared.auth import get_current_user
 
 router = APIRouter(prefix="/alerts", tags=["Emergency Alerts"])
 
@@ -79,6 +81,32 @@ def get_alerts(
         trigger_source=trigger_source,
         start_date=parsed_start,
         end_date=parsed_end,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/my",
+    response_model=AlertListResponse,
+    summary="Retrieve authenticated user's emergency alert history",
+)
+def get_my_alerts(
+    limit: int = Query(100, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AlertListResponse:
+    """Fetch persisted SOS/distress alerts and delivery logs belonging to the authenticated user."""
+    user_session_ids = [
+        row[0]
+        for row in db.query(SafetySession.id)
+        .filter(SafetySession.user_id == current_user.id)
+        .all()
+    ]
+    user_ids = [uid for uid in [current_user.id, current_user.firebase_uid] if uid]
+    return alert_service.get_alerts(
+        db=db,
+        user_ids=user_ids,
+        session_ids=user_session_ids,
         limit=limit,
     )
 
