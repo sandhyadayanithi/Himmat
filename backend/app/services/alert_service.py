@@ -48,23 +48,6 @@ DEFAULT_MOCK_CONTACTS = [
 class AlertService:
     """Handles emergency dispatch, idempotency, duplicate suppression, and escalation."""
 
-    def _ensure_mock_contacts(self, user_id: str, db: Session):
-        """Seed default contacts if none exist for user."""
-        existing = db.query(TrustedContact).filter(TrustedContact.user_id == user_id).first()
-        if not existing:
-            for item in DEFAULT_MOCK_CONTACTS:
-                contact = TrustedContact(
-                    id=item["id"],
-                    user_id=user_id,
-                    name=item["name"],
-                    phone=item["phone"],
-                    relationship=item["relationship"],
-                    fcm_token=item["fcm_token"],
-                    is_primary=item["is_primary"],
-                )
-                db.add(contact)
-            db.commit()
-
     def create_emergency_alert(
         self, request: AlertCreateRequest, db: Session
     ) -> AlertResponse:
@@ -92,7 +75,9 @@ class AlertService:
 
         # 2. Cooldown & Duplicate Alert Prevention
         # Prevent spamming contacts if an active alert was generated within cooldown window
-        cooldown_cutoff = now - timedelta(seconds=settings.ALERT_COOLDOWN_SECONDS)
+        # Manual SOS uses a shorter 10s debounce so deliberate manual clicks aren't blocked by earlier checks
+        cooldown_seconds = 10 if request.trigger_source == "MANUAL_SOS" else settings.ALERT_COOLDOWN_SECONDS
+        cooldown_cutoff = now - timedelta(seconds=cooldown_seconds)
         recent_alert = (
             db.query(AlertEvent)
             .filter(
@@ -108,14 +93,34 @@ class AlertService:
             logger.info(
                 "Duplicate alert suppressed for session %s within %ds cooldown window. Existing alert: %s",
                 session_id,
-                settings.ALERT_COOLDOWN_SECONDS,
+                cooldown_seconds,
                 recent_alert.id,
             )
             resp = self._format_alert_response(recent_alert)
             resp.idempotent_replay = True
             return resp
 
-        # 3. Pull latest GPS coordinates if not directly supplied
+        # 3. Resolve Real User & Pull Latest GPS Coordinates
+        from app.modules.safety_session.models import EmergencyContact, SafetySession, User
+
+        real_user = None
+        if session_id:
+            sess = db.query(SafetySession).filter(SafetySession.id == session_id).first()
+            if sess and sess.user_id:
+                real_user = db.query(User).filter(User.id == sess.user_id).first()
+        if not real_user and user_id:
+            real_user = (
+                db.query(User)
+                .filter((User.id == user_id) | (User.firebase_uid == user_id))
+                .first()
+            )
+
+        effective_user_name = (
+            request.user_name
+            or (real_user.full_name if real_user and real_user.full_name else None)
+            or "HerShield User"
+        )
+
         latitude = request.latitude
         longitude = request.longitude
         if latitude is None or longitude is None:
@@ -124,10 +129,21 @@ class AlertService:
                 latitude = latest_loc.latitude
                 longitude = latest_loc.longitude
 
+        maps_link = request.maps_link or (
+            f"https://maps.google.com/?q={latitude},{longitude}"
+            if (latitude is not None and longitude is not None)
+            else None
+        )
+        location_str = request.address or (
+            f"{latitude:.5f}, {longitude:.5f}"
+            if (latitude is not None and longitude is not None)
+            else "Location unavailable"
+        )
+
         # 4. Create Alert Record
         alert = AlertEvent(
             session_id=session_id,
-            user_id=user_id,
+            user_id=real_user.id if real_user else user_id,
             severity=request.severity,
             status="DISPATCHED",
             trigger_source=request.trigger_source,
@@ -135,7 +151,7 @@ class AlertService:
             risk_score=request.risk_score,
             latitude=latitude,
             longitude=longitude,
-            address=request.address or "Live GPS coordinates broadcasted",
+            address=request.address or (location_str if latitude is not None else "Location unavailable"),
             notes=request.notes,
             created_at=now,
         )
@@ -143,89 +159,195 @@ class AlertService:
         db.commit()
         db.refresh(alert)
 
-        # 5. Dispatch Multi-Channel Notifications (Bird SMS & Appwrite Push) to Trusted Contacts
-        self._ensure_mock_contacts(user_id, db)
-        contacts = db.query(TrustedContact).filter(TrustedContact.user_id == user_id).all()
+        # 5. Collect All Trusted Contacts (EmergencyContact + TrustedContact)
+        contact_targets: List[Dict[str, Any]] = []
+        seen_phones: set[str] = set()
+        user_ids_to_check = {uid for uid in [real_user.id if real_user else None, user_id] if uid}
 
+        if user_ids_to_check:
+            emergency_contacts = (
+                db.query(EmergencyContact)
+                .filter(EmergencyContact.user_id.in_(list(user_ids_to_check)))
+                .all()
+            )
+            for ec in emergency_contacts:
+                clean_phone = (ec.phone or "").strip()
+                if clean_phone and clean_phone not in seen_phones:
+                    seen_phones.add(clean_phone)
+                    contact_targets.append(
+                        {
+                            "id": ec.id,
+                            "name": ec.name,
+                            "phone": clean_phone,
+                            "fcm_token": None,
+                            "push_target_id": None,
+                            "email": None,
+                        }
+                    )
+
+            trusted_contacts = (
+                db.query(TrustedContact)
+                .filter(TrustedContact.user_id.in_(list(user_ids_to_check)))
+                .all()
+            )
+            for tc in trusted_contacts:
+                clean_phone = (tc.phone or "").strip()
+                if clean_phone and clean_phone not in seen_phones:
+                    seen_phones.add(clean_phone)
+                    contact_targets.append(
+                        {
+                            "id": tc.id,
+                            "name": tc.name,
+                            "phone": clean_phone,
+                            "fcm_token": tc.fcm_token,
+                            "push_target_id": getattr(tc, "push_target_id", None),
+                            "email": getattr(tc, "email", None),
+                        }
+                    )
+
+        # Demo-mode fallback ONLY for the intended demo user when no DB contacts exist,
+        # without inserting or mutating rows in trusted_contacts during alert creation.
+        if not contact_targets and not real_user and user_id == "mock_user_123":
+            for item in DEFAULT_MOCK_CONTACTS:
+                clean_phone = (item["phone"] or "").strip()
+                if clean_phone and clean_phone not in seen_phones:
+                    seen_phones.add(clean_phone)
+                    contact_targets.append(
+                        {
+                            "id": item["id"],
+                            "name": item["name"],
+                            "phone": clean_phone,
+                            "fcm_token": item.get("fcm_token"),
+                            "push_target_id": None,
+                            "email": None,
+                        }
+                    )
+
+        # 6. Format Concise SMS & Push Messages with User Name, Location, and Google Maps Link
         alert_data = {
             "alert_id": alert.id,
             "session_id": session_id,
             "severity": request.severity,
-            "latitude": str(latitude),
-            "longitude": str(longitude),
+            "latitude": str(latitude) if latitude is not None else "",
+            "longitude": str(longitude) if longitude is not None else "",
+            "maps_link": maps_link or "",
         }
-        title = f"Himmat EMERGENCY ALERT: Immediate attention needed for user!"
-        body = f"High distress detected at GPS {latitude or 'unknown'}, {longitude or 'unknown'}. Source: {request.trigger_source}."
+        is_manual = request.trigger_source == "MANUAL_SOS"
+        status_phrase = (
+            f"Emergency SOS triggered by {effective_user_name}"
+            if is_manual
+            else f"Distress detected for {effective_user_name}"
+        )
+        maps_part = f" Maps: {maps_link}." if maps_link else ""
+        sms_message = (
+            f"SOS ALERT: {status_phrase}. Current location: {location_str}.{maps_part} "
+            f"Please check on them immediately."
+        )
+        push_title = f"SOS ALERT: {effective_user_name}"
 
-        for contact in contacts:
+        for contact in contact_targets:
             # A. Bird SMS to Contact's phone number
-            sms_res = notification_service.send_sms(
-                phone_number=contact.phone,
-                message=f"{title}\n{body}",
-                data=alert_data,
-            )
-            sms_log = EmergencyNotificationLog(
-                alert_id=alert.id,
-                contact_id=contact.id,
-                contact_name=contact.name,
-                contact_target=contact.phone,
-                channel="BIRD_SMS",
-                status=sms_res.status,
-                provider_message_id=sms_res.provider_message_id,
-                fcm_message_id=sms_res.provider_message_id,
-                payload_json=json.dumps(sms_res.payload),
-                sent_at=now,
-            )
-            db.add(sms_log)
-
-            # B. Appwrite Web Push to contact target (if configured or mock)
-            push_target = contact.push_target_id or contact.fcm_token or f"mock_target_{contact.id}"
-            push_res = notification_service.send_push(
-                target_token=push_target,
-                title=title,
-                body=body,
-                data=alert_data,
-            )
-            push_log = EmergencyNotificationLog(
-                alert_id=alert.id,
-                contact_id=contact.id,
-                contact_name=contact.name,
-                contact_target=push_target,
-                channel="APPWRITE_PUSH",
-                status=push_res.status,
-                provider_message_id=push_res.provider_message_id,
-                fcm_message_id=push_res.provider_message_id,
-                payload_json=json.dumps(push_res.payload),
-                sent_at=now,
-            )
-            db.add(push_log)
-
-            # C. Optional Bird Email (if contact has email address)
-            if contact.email and notification_service.email_provider.is_configured:
-                email_res = notification_service.send_email(
-                    email_address=contact.email,
-                    subject=title,
-                    body=body,
+            try:
+                sms_res = notification_service.send_sms(
+                    phone_number=contact["phone"],
+                    message=sms_message,
                     data=alert_data,
                 )
-                email_log = EmergencyNotificationLog(
+                sms_log = EmergencyNotificationLog(
                     alert_id=alert.id,
-                    contact_id=contact.id,
-                    contact_name=contact.name,
-                    contact_target=contact.email,
-                    channel="BIRD_EMAIL",
-                    status=email_res.status,
-                    provider_message_id=email_res.provider_message_id,
-                    fcm_message_id=email_res.provider_message_id,
-                    payload_json=json.dumps(email_res.payload),
+                    contact_id=contact["id"],
+                    contact_name=contact["name"],
+                    contact_target=contact["phone"],
+                    channel="BIRD_SMS",
+                    status=sms_res.status,
+                    provider_message_id=sms_res.provider_message_id,
+                    fcm_message_id=sms_res.provider_message_id,
+                    payload_json=json.dumps(sms_res.payload),
                     sent_at=now,
                 )
-                db.add(email_log)
+                db.add(sms_log)
+            except Exception as exc:
+                logger.error(
+                    "Failed to send Bird SMS to %s (%s): %s",
+                    contact["name"],
+                    contact["phone"],
+                    exc,
+                )
+                db.add(
+                    EmergencyNotificationLog(
+                        alert_id=alert.id,
+                        contact_id=contact["id"],
+                        contact_name=contact["name"],
+                        contact_target=contact["phone"],
+                        channel="BIRD_SMS",
+                        status="FAILED",
+                        payload_json=json.dumps({"error": str(exc)}),
+                        sent_at=now,
+                    )
+                )
+
+            # B. Appwrite Web Push to contact target (if configured or mock)
+            push_target = (
+                contact["push_target_id"]
+                or contact["fcm_token"]
+                or f"mock_target_{contact['id']}"
+            )
+            try:
+                push_res = notification_service.send_push(
+                    target_token=push_target,
+                    title=push_title,
+                    body=sms_message,
+                    data=alert_data,
+                )
+                push_log = EmergencyNotificationLog(
+                    alert_id=alert.id,
+                    contact_id=contact["id"],
+                    contact_name=contact["name"],
+                    contact_target=push_target,
+                    channel="APPWRITE_PUSH",
+                    status=push_res.status,
+                    provider_message_id=push_res.provider_message_id,
+                    fcm_message_id=push_res.provider_message_id,
+                    payload_json=json.dumps(push_res.payload),
+                    sent_at=now,
+                )
+                db.add(push_log)
+            except Exception as exc:
+                logger.error("Failed to send Appwrite Push to %s: %s", contact["name"], exc)
+
+            # C. Optional Bird Email (if contact has email address)
+            if contact["email"] and notification_service.email_provider.is_configured:
+                try:
+                    email_res = notification_service.send_email(
+                        email_address=contact["email"],
+                        subject=push_title,
+                        body=sms_message,
+                        data=alert_data,
+                    )
+                    email_log = EmergencyNotificationLog(
+                        alert_id=alert.id,
+                        contact_id=contact["id"],
+                        contact_name=contact["name"],
+                        contact_target=contact["email"],
+                        channel="BIRD_EMAIL",
+                        status=email_res.status,
+                        provider_message_id=email_res.provider_message_id,
+                        fcm_message_id=email_res.provider_message_id,
+                        payload_json=json.dumps(email_res.payload),
+                        sent_at=now,
+                    )
+                    db.add(email_log)
+                except Exception as exc:
+                    logger.error("Failed to send Bird Email to %s: %s", contact["email"], exc)
 
         db.commit()
         db.refresh(alert)
 
-        return self._format_alert_response(alert)
+        return self._format_alert_response(
+            alert,
+            user_name=effective_user_name,
+            maps_link=maps_link,
+        )
 
     def get_alerts(
         self,
@@ -357,7 +479,12 @@ class AlertService:
                 escalated_to_alert=policy_result["dispatch_emergency"],
             )
 
-    def _format_alert_response(self, alert: AlertEvent) -> AlertResponse:
+    def _format_alert_response(
+        self,
+        alert: AlertEvent,
+        user_name: Optional[str] = None,
+        maps_link: Optional[str] = None,
+    ) -> AlertResponse:
         """Format AlertEvent ORM into AlertResponse matching contracts/alert.schema.json."""
         notifs = []
         if alert.notifications:
@@ -377,6 +504,12 @@ class AlertService:
                     )
                 )
 
+        resolved_maps_link = maps_link or (
+            f"https://maps.google.com/?q={alert.latitude},{alert.longitude}"
+            if (alert.latitude is not None and alert.longitude is not None)
+            else None
+        )
+
         return AlertResponse(
             alert_id=alert.id,
             session_id=alert.session_id,
@@ -384,10 +517,12 @@ class AlertService:
             status=alert.status,
             trigger_source=alert.trigger_source,
             user_id=alert.user_id,
+            user_name=user_name,
             risk_score=alert.risk_score,
             latitude=alert.latitude,
             longitude=alert.longitude,
             address=alert.address,
+            maps_link=resolved_maps_link,
             notes=alert.notes,
             created_at=alert.created_at.isoformat() if alert.created_at else None,
             resolved_at=alert.resolved_at.isoformat() if alert.resolved_at else None,

@@ -14,10 +14,12 @@ class AlertCreateRequest(BaseModel):
         description="AUTOMATIC_VOICE_RISK, MANUAL_SOS, SAFETY_CHECK_TIMEOUT, DURESS_TRIGGER"
     )
     user_id: Optional[str] = "mock_user_123"
+    user_name: Optional[str] = None
     risk_score: Optional[float] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     address: Optional[str] = None
+    maps_link: Optional[str] = None
     notes: Optional[str] = None
     idempotency_key: Optional[str] = None
 
@@ -43,10 +45,12 @@ class AlertResponse(BaseModel):
     status: str = "TRIGGERED"
     trigger_source: str = "MANUAL_SOS"
     user_id: Optional[str] = "mock_user_123"
+    user_name: Optional[str] = None
     risk_score: Optional[float] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     address: Optional[str] = None
+    maps_link: Optional[str] = None
     notes: Optional[str] = None
     created_at: Optional[str] = None
     resolved_at: Optional[str] = None

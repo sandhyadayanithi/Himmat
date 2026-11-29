@@ -110,7 +110,7 @@ export function SafetyModeCard({
               className="min-h-[60px] text-base sm:text-lg font-bold tracking-wide shadow-editorial"
             >
               <Radio className="w-6 h-6 animate-pulse" aria-hidden="true" />
-              <span>URGENT SOS</span>
+              <span>Immediate SOS Trigger</span>
             </Button>
           )}
         </div>

@@ -59,8 +59,23 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db():
-    """Initialize database tables."""
+    """Initialize database tables and apply pending Alembic migrations on PostgreSQL."""
     Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == "postgresql":
+        try:
+            from pathlib import Path
+            from alembic import command
+            from alembic.config import Config
+
+            backend_dir = Path(__file__).resolve().parent.parent
+            alembic_ini = backend_dir / "alembic.ini"
+            if alembic_ini.exists():
+                alembic_cfg = Config(str(alembic_ini))
+                alembic_cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+                command.upgrade(alembic_cfg, "head")
+                logger.info("Alembic migrations verified at head.")
+        except Exception as exc:
+            logger.warning("Could not run Alembic upgrade on startup: %s", exc)
 
 
 def check_database_connection() -> bool:

@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
-import { Sparkles, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Sparkles, X } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import {
   HIMMAT_SAFETY_STATE_EVENT,
@@ -16,7 +16,6 @@ import { StatsCard } from '@/components/dashboard/StatsCard';
 import { SafetyTips } from '@/components/dashboard/SafetyTips';
 import { LocationMapCard, type GpsStatusState } from '@/components/dashboard/LocationMapCard';
 import { RiskMonitoringCard } from '@/components/dashboard/RiskMonitoringCard';
-import { DiscreetSafetyCheckModal } from '@/components/dashboard/DiscreetSafetyCheckModal';
 import { EmergencyAlertStatusCard } from '@/components/dashboard/EmergencyAlertStatusCard';
 import { PermissionRecoveryBanner } from '@/components/dashboard/PermissionRecoveryBanner';
 import { VoiceModuleContainer } from '@/features/voice-intelligence/components/VoiceModuleContainer';
@@ -162,9 +161,20 @@ export default function DashboardPage() {
   const [riskEvaluation, setRiskEvaluation] = useState<RiskEvaluationResult | null>(null);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
 
-  // D3: Safety Confirmation & Alerts State
-  const [isSafetyCheckOpen, setIsSafetyCheckOpen] = useState<boolean>(false);
+  // D3: Alerts & Top-level Notification State
   const [activeAlert, setActiveAlert] = useState<EmergencyAlertItem | null>(null);
+  const [topNotification, setTopNotification] = useState<{
+    message: string;
+    tone: 'success' | 'error' | 'warning';
+  } | null>(null);
+
+  useEffect(() => {
+    if (!topNotification) return;
+    const timer = setTimeout(() => {
+      setTopNotification(null);
+    }, 10000);
+    return () => clearTimeout(timer);
+  }, [topNotification]);
 
   // Recover persisted active session & last known location on mount
   useEffect(() => {
@@ -742,12 +752,14 @@ export default function DashboardPage() {
         const result = await apiClient.evaluateRisk(d2Payload);
         setRiskEvaluation(result);
 
-        if (result.recommended_action === 'SAFETY_CHECK') {
-          setIsSafetyCheckOpen(true);
-        } else if (result.recommended_action === 'EMERGENCY_ALERT') {
-          handleTriggerEmergency(
+        if (
+          result.recommended_action === 'SAFETY_CHECK' ||
+          result.recommended_action === 'EMERGENCY_ALERT' ||
+          result.risk_level === 'HIGH'
+        ) {
+          void handleTriggerEmergency(
             'AUTOMATIC_VOICE_RISK',
-            'High sustained distress acoustic/voice confirmation'
+            `Automatic distress detected (${result.risk_level} risk)`
           );
         }
       } catch (err) {
@@ -833,13 +845,15 @@ export default function DashboardPage() {
       const result = await apiClient.evaluateRisk(d2Payload);
       setRiskEvaluation(result);
 
-      // Graduated Escalation: If recommended action is SAFETY_CHECK, open discreet confirmation
-      if (result.recommended_action === 'SAFETY_CHECK') {
-        setIsSafetyCheckOpen(true);
-      } else if (result.recommended_action === 'EMERGENCY_ALERT') {
-        handleTriggerEmergency(
+      // Automatic distress detection: immediately trigger SOS alert without confirmation modal
+      if (
+        result.recommended_action === 'SAFETY_CHECK' ||
+        result.recommended_action === 'EMERGENCY_ALERT' ||
+        result.risk_level === 'HIGH'
+      ) {
+        void handleTriggerEmergency(
           'AUTOMATIC_VOICE_RISK',
-          'High sustained distress acoustic/voice confirmation'
+          `Automatic distress detected (${result.risk_level} risk)`
         );
       }
     } catch (err) {
@@ -849,64 +863,63 @@ export default function DashboardPage() {
     }
   };
 
-  // Safety Confirmation Handlers
-  const handleConfirmSafe = async (pin?: string) => {
-    setIsSafetyCheckOpen(false);
-    const currSess = activeSessionId || 'session_hershield_demo';
-    await apiClient.respondSafetyCheck({
-      session_id: currSess,
-      response: 'SAFE',
-      pin,
-    });
-    setRiskEvaluation((prev) =>
-      prev
-        ? {
-            ...prev,
-            risk_level: 'LOW',
-            risk_score: 0.12,
-            recommended_action: 'MONITOR',
-          }
-        : null
-    );
-  };
-
-  const handleTriggerDuress = async (pin?: string) => {
-    setIsSafetyCheckOpen(false);
-    const currSess = activeSessionId || 'session_hershield_demo';
-    await apiClient.respondSafetyCheck({
-      session_id: currSess,
-      response: 'DURESS',
-      pin,
-    });
-    handleTriggerEmergency(
-      'DURESS_TRIGGER',
-      'Discreet duress code activated during safety check'
-    );
-  };
-
-  const handleSafetyCheckTimeout = async () => {
-    setIsSafetyCheckOpen(false);
-    const currSess = activeSessionId || 'session_hershield_demo';
-    // Non-response policy: Non-response alone is NOT treated as proof of danger!
-    await apiClient.respondSafetyCheck({
-      session_id: currSess,
-      response: 'TIMEOUT',
-    });
-    setComingSoonFeature(
-      'Notice: Check-in was missed. Elevated monitoring active without false emergency dispatch.'
-    );
-  };
-
-  // Emergency Alert Triggers (Location-aware with safe fallback when location unavailable)
+  // Emergency Alert Triggers (Fetches fresh GPS if needed, dispatches Bird SMS & shows top notification)
   const handleTriggerEmergency = async (
     triggerSource: string = 'MANUAL_SOS',
-    notes: string = 'Manual SOS button activated'
+    notes: string = 'Immediate SOS Trigger clicked'
   ) => {
     const currSess = activeSessionId || 'session_hershield_demo';
-    const locationAvailable = hasValidLocation && location !== null;
+    let targetLat: number | null = hasValidLocation && location ? location.latitude : null;
+    let targetLng: number | null = hasValidLocation && location ? location.longitude : null;
+    let targetAddress: string | null = identifiedAddress || null;
+    let locationErrorReason: string | null = null;
+
+    // Immediately attempt fresh GPS fix if coordinates are not currently held or live tracking is inactive
+    if (
+      (targetLat === null || targetLng === null || !isLiveTracking) &&
+      typeof navigator !== 'undefined' &&
+      'geolocation' in navigator
+    ) {
+      try {
+        const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 3500,
+            maximumAge: 10000,
+          });
+        });
+        if (isValidCoordinates(pos.coords.latitude, pos.coords.longitude)) {
+          targetLat = pos.coords.latitude;
+          targetLng = pos.coords.longitude;
+          if (!targetAddress) {
+            try {
+              const geo = await reverseGeocodeDetailed(targetLat, targetLng);
+              if (geo.address) targetAddress = geo.address;
+            } catch {
+              // Address optional; coordinates still available
+            }
+          }
+        }
+      } catch (geoErr: any) {
+        locationErrorReason =
+          geoErr?.code === 1
+            ? 'Location permission denied'
+            : geoErr?.code === 3
+            ? 'GPS request timed out'
+            : 'GPS coordinates unavailable';
+      }
+    } else if (targetLat === null || targetLng === null) {
+      locationErrorReason = 'Geolocation not supported or unavailable';
+    }
+
+    const locationAvailable = targetLat !== null && targetLng !== null;
+    const mapsLink = locationAvailable
+      ? `https://maps.google.com/?q=${targetLat},${targetLng}`
+      : null;
+
     const finalNotes = locationAvailable
-      ? identifiedAddress
-        ? `${notes} (Location: ${identifiedAddress})`
+      ? targetAddress
+        ? `${notes} (Location: ${targetAddress})`
         : notes
       : `${notes} — Location unavailable; SOS dispatched without GPS coordinates`;
 
@@ -916,25 +929,71 @@ export default function DashboardPage() {
           session_id: currSess,
           severity: 'HIGH',
           trigger_source: triggerSource,
-          latitude: locationAvailable ? location.latitude : null,
-          longitude: locationAvailable ? location.longitude : null,
+          user_id: user?.id,
+          user_name: user?.name,
+          latitude: targetLat,
+          longitude: targetLng,
+          address: targetAddress,
+          maps_link: mapsLink,
           notes: finalNotes,
           idempotency_key: `sos_${currSess}_${Date.now()}`,
         }),
         apiClient.listContacts().catch(() => null),
       ]);
+
       if (latestContacts) {
         setContacts(latestContacts.map(mapApiContact));
       }
+
       setActiveAlert({
         ...alert,
-        address: alert.address ?? (locationAvailable ? identifiedAddress : null),
+        address: alert.address ?? targetAddress,
       });
-      if (!locationAvailable) {
-        setComingSoonFeature(
-          'SOS Alert dispatched! Note: GPS location was unavailable and could not be attached.'
-        );
+
+      const smsNotifications = (alert.notifications || []).filter(
+        (n) => n.channel === 'BIRD_SMS'
+      );
+      const anySmsSucceeded = smsNotifications.some(
+        (n) => n.status !== 'FAILED'
+      );
+      const allSmsFailed =
+        smsNotifications.length > 0 && !anySmsSucceeded;
+
+      if (allSmsFailed) {
+        setTopNotification({
+          tone: 'error',
+          message:
+            'SOS alert logged, but SMS delivery to trusted contacts failed. Please check contact numbers or call emergency services.',
+        });
+      } else if (triggerSource === 'MANUAL_SOS') {
+        if (locationAvailable) {
+          setTopNotification({
+            tone: 'success',
+            message:
+              'Location fetched successfully. SOS alert sent to your trusted contacts.',
+          });
+        } else {
+          setTopNotification({
+            tone: 'warning',
+            message: `Location fetch failed (${locationErrorReason || 'GPS unavailable'}). SOS alert sent to your trusted contacts without GPS coordinates.`,
+          });
+        }
+      } else {
+        if (locationAvailable) {
+          setTopNotification({
+            tone: 'success',
+            message:
+              'Distress detected. Location fetched successfully and alert sent to your trusted contacts.',
+          });
+        } else {
+          setTopNotification({
+            tone: 'warning',
+            message:
+              'Distress detected. Alert sent to your trusted contacts without GPS coordinates (location unavailable).',
+          });
+        }
       }
+
       setRiskEvaluation((prev) =>
         prev
           ? {
@@ -947,6 +1006,12 @@ export default function DashboardPage() {
       );
     } catch (err) {
       console.error('Failed to trigger alert:', err);
+      const errMsg =
+        err instanceof Error ? err.message : 'Unable to reach emergency alert service';
+      setTopNotification({
+        tone: 'error',
+        message: `Failed to send SOS alert: ${errMsg}`,
+      });
     }
   };
 
@@ -1023,6 +1088,49 @@ export default function DashboardPage() {
         user={user}
         onLogout={handleLogout}
       />
+
+      {/* Non-blocking Top-Level SOS / Distress Notification Banner */}
+      {topNotification && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="max-w-6xl w-full mx-auto px-gutter-md sm:px-gutter-lg pt-gutter-md"
+        >
+          <div
+            className={`rounded-xl border-2 border-[#1E1E1E] shadow-editorial-sm px-gutter-md py-3 flex items-center justify-between gap-gutter-sm ${
+              topNotification.tone === 'success'
+                ? 'bg-emerald-50 text-emerald-950'
+                : topNotification.tone === 'warning'
+                ? 'bg-amber-50 text-amber-950'
+                : 'bg-red-50 text-red-950'
+            }`}
+          >
+            <div className="flex items-center gap-gutter-sm">
+              {topNotification.tone === 'success' ? (
+                <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" aria-hidden="true" />
+              ) : (
+                <AlertTriangle
+                  className={`w-5 h-5 shrink-0 ${
+                    topNotification.tone === 'warning' ? 'text-amber-700' : 'text-red-700'
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
+              <p className="font-body text-sm sm:text-base font-bold">
+                {topNotification.message}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTopNotification(null)}
+              aria-label="Dismiss notification"
+              className="p-1 rounded-md hover:bg-black/5 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Permission Recovery Banner (when Geolocation or Push is Denied) */}
       <div className="max-w-6xl w-full mx-auto px-gutter-md sm:px-gutter-lg pt-gutter-md">
@@ -1159,23 +1267,6 @@ export default function DashboardPage() {
           <SafetyTips tips={MOCK_SAFETY_TIPS} />
         </div>
       </main>
-
-      {/* Discreet Safety Confirmation Modal (Safety Check-in) */}
-      <DiscreetSafetyCheckModal
-        isOpen={isSafetyCheckOpen}
-        timeoutSeconds={45}
-        onConfirmSafe={handleConfirmSafe}
-        onTriggerDuress={handleTriggerDuress}
-        onRequestHelp={() => {
-          setIsSafetyCheckOpen(false);
-          handleTriggerEmergency('SAFETY_CHECK_TIMEOUT', 'User requested assistance during safety check');
-        }}
-        onManualSOS={() => {
-          setIsSafetyCheckOpen(false);
-          handleTriggerEmergency('MANUAL_SOS', 'Direct manual SOS triggered from safety check-in');
-        }}
-        onTimeout={handleSafetyCheckTimeout}
-      />
     </div>
   );
 }

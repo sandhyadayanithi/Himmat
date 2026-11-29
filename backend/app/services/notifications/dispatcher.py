@@ -44,7 +44,7 @@ class NotificationDispatcher:
         """Send SMS alert via active SMS provider (Bird through Appwrite)."""
         return self.sms_provider.send_notification(
             target=phone_number,
-            title="[Himmat Alert]",
+            title="",
             body=message,
             data=data,
         )

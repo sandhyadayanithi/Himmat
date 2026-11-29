@@ -155,3 +155,70 @@ def test_get_alerts_filtering(client):
     assert len(data_sess["alerts"]) >= 1
     assert data_sess["alerts"][0]["session_id"] == "session_filter_1"
 
+
+def test_repeated_sos_no_duplicate_trusted_contacts(client, db_session):
+    """Triggering SOS multiple times for multiple users must never insert duplicate mock contacts."""
+    from app.models.contact import TrustedContact
+
+    # Seed mock_contact_1 owned by mock_user_123 beforehand (simulating existing DB row)
+    if not db_session.query(TrustedContact).filter(TrustedContact.id == "mock_contact_1").first():
+        db_session.add(
+            TrustedContact(
+                id="mock_contact_1",
+                user_id="mock_user_123",
+                name="Priya Sharma",
+                phone="+91 98765 43210",
+                relationship="Sister",
+                is_primary=True,
+            )
+        )
+        db_session.commit()
+
+    # Create an existing trusted contact for a second user
+    db_session.add(
+        TrustedContact(
+            id="real_contact_abc",
+            user_id="user_abc",
+            name="Mom",
+            phone="+919999900000",
+            relationship="Mother",
+            is_primary=True,
+        )
+    )
+    db_session.commit()
+    initial_count = db_session.query(TrustedContact).count()
+
+    # Trigger SOS for user_abc twice
+    for idx in range(2):
+        resp = client.post(
+            "/api/v1/alerts",
+            json={
+                "session_id": f"session_user_abc_{idx}",
+                "user_id": "user_abc",
+                "severity": "HIGH",
+                "trigger_source": "MANUAL_SOS",
+                "latitude": 12.9716,
+                "longitude": 77.5946,
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "DISPATCHED"
+        sms_logs = [n for n in data["notifications"] if n["channel"] == "BIRD_SMS"]
+        assert len(sms_logs) == 1
+        assert sms_logs[0]["contact_target"] == "+919999900000"
+
+    # Trigger SOS for a brand new user with no contacts (must NOT fail on duplicate mock_contact_1 PK)
+    resp_new = client.post(
+        "/api/v1/alerts",
+        json={
+            "session_id": "session_user_no_contacts",
+            "user_id": "user_without_contacts",
+            "severity": "HIGH",
+            "trigger_source": "MANUAL_SOS",
+        },
+    )
+    assert resp_new.status_code == 200
+    assert db_session.query(TrustedContact).count() == initial_count
+
+

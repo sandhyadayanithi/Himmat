@@ -260,57 +260,24 @@ export const apiClient = {
     session_id: string;
     severity: string;
     trigger_source: string;
+    user_id?: string;
+    user_name?: string;
     latitude?: number | null;
     longitude?: number | null;
+    address?: string | null;
+    maps_link?: string | null;
     notes?: string | null;
     idempotency_key?: string;
   }): Promise<EmergencyAlertItem> {
-    try {
-      const headers: Record<string, string> = {};
-      if (payload.idempotency_key) {
-        headers['Idempotency-Key'] = payload.idempotency_key;
-      }
-      return await apiFetch<EmergencyAlertItem>('/api/v1/alerts', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      });
-    } catch (err) {
-      console.warn('Backend unavailable, dispatching simulated alert:', err);
-      return {
-        alert_id: `alert_mock_${Date.now().toString(36)}`,
-        session_id: payload.session_id,
-        severity: (payload.severity as any) || 'HIGH',
-        status: 'DISPATCHED',
-        trigger_source: (payload.trigger_source as any) || 'MANUAL_SOS',
-        latitude: payload.latitude,
-        longitude: payload.longitude,
-        notes: payload.notes,
-        created_at: new Date().toISOString(),
-        notifications: [
-          {
-            id: 'mock_notif_1',
-            contact_id: 'mock_contact_1',
-            contact_name: 'Priya Sharma (Sister)',
-            contact_target: '+91 98765 43210',
-            channel: 'BIRD_SMS',
-            status: 'DELIVERED',
-            provider_message_id: 'mock_bird_sms_1',
-            sent_at: new Date().toISOString(),
-          },
-          {
-            id: 'mock_notif_2',
-            contact_id: 'mock_contact_2',
-            contact_name: 'Ananya Verma (Mother)',
-            contact_target: 'mock_appwrite_target_user',
-            channel: 'APPWRITE_PUSH',
-            status: 'SENT',
-            provider_message_id: 'mock_appwrite_push_2',
-            sent_at: new Date().toISOString(),
-          },
-        ],
-      };
+    const headers: Record<string, string> = {};
+    if (payload.idempotency_key) {
+      headers['Idempotency-Key'] = payload.idempotency_key;
     }
+    return await apiFetch<EmergencyAlertItem>('/api/v1/alerts', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
   },
 
   /**
