@@ -42,58 +42,7 @@ export function EmergencyAlertStatusCard({
     Number.isFinite(location.longitude);
 
   if (!activeAlert || activeAlert.status === 'RESOLVED') {
-    return (
-      <Card variant="outlined" className="p-gutter-lg flex flex-col gap-gutter-md">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-gutter-sm">
-            <span className="w-9 h-9 rounded-lg bg-pastel-pink border-2 border-[#1E1E1E] text-[#1E1E1E] flex items-center justify-center">
-              <ShieldAlert className="w-4 h-4" />
-            </span>
-            <div>
-              <h3 className="font-serif font-bold text-title-lg text-[#1E1E1E]">
-                Emergency SOS
-              </h3>
-            </div>
-          </div>
-
-          <span className="px-3 py-1 rounded-full bg-pastel-mint border-2 border-[#1E1E1E] text-[#1E1E1E] text-label-sm font-semibold self-start sm:self-auto">
-            Standby
-          </span>
-        </div>
-
-        <div className="p-4 rounded-xl bg-light-surface-container-low border-2 border-[#1E1E1E] flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
-          <div className="flex flex-col gap-1 max-w-prose">
-            <span className="font-title text-label-lg font-bold text-[#1E1E1E]">
-              Instant Alert Dispatch
-            </span>
-            {hasValidLocation ? (
-              <span className="inline-flex items-center gap-1.5 font-body text-label-sm font-medium text-on-success-tint">
-                <MapPin className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  Location ready{identifiedAddress ? ' · Address attached' : ''}
-                </span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 font-body text-label-sm text-light-on-primary-container">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-pineapple-yellow" />
-                <span>No GPS — SOS still notifies contacts</span>
-              </span>
-            )}
-          </div>
-
-          <Button
-            type="button"
-            variant="danger"
-            size="lg"
-            onClick={onTriggerManualSOS}
-            className="shrink-0 font-bold"
-          >
-            <Radio className="w-5 h-5 animate-pulse" />
-            <span>Trigger SOS</span>
-          </Button>
-        </div>
-      </Card>
-    );
+    return null;
   }
 
   const handleCopyLink = () => {

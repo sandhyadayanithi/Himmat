@@ -157,7 +157,6 @@ export default function DashboardPage() {
     identifiedAddress: null,
     addressUpdatedAt: null,
   });
-  const sessionActionLockRef = useRef<boolean>(false);
 
   // D3: Risk Evaluation State (starts at null -> 0/100 until Safety Mode is active & chunks arrive)
   const [riskEvaluation, setRiskEvaluation] = useState<RiskEvaluationResult | null>(null);
@@ -286,49 +285,24 @@ export default function DashboardPage() {
 
         setUser(createUserFromAuth(me.email, me.full_name));
         setContacts(apiContacts.map(mapApiContact));
-
-        const latestSession = apiSessions[0];
-        const lastCheckTime = me.last_session_at || latestSession?.ended_at || latestSession?.started_at;
-        const lastCheckLabel = lastCheckTime
-          ? new Date(lastCheckTime).toLocaleString('en-IN', {
-              month: 'short',
-              day: 'numeric',
-              hour: 'numeric',
-              minute: '2-digit',
-            })
-          : 'No checks yet';
-
         setStats([
           {
             id: 'sessions',
             label: 'Safety Sessions',
-            value: `${me.total_sessions} total ${me.total_sessions === 1 ? 'session' : 'sessions'}`,
+            value: `${me.total_sessions} total sessions`,
             icon: 'shield',
             tone: 'primary',
           },
           {
             id: 'contacts',
             label: 'Emergency Contacts',
-            value: `${apiContacts.length} trusted ${apiContacts.length === 1 ? 'contact' : 'contacts'}`,
+            value: `${me.contacts_count} trusted contacts`,
             icon: 'users',
             tone: 'secondary',
           },
-          {
-            id: 'last-check',
-            label: 'Last Safety Check',
-            value: lastCheckLabel,
-            icon: 'check',
-            tone: 'success',
-          },
+          MOCK_STATS[2],
         ]);
 
-        saveCachedStats({
-          total_sessions: me.total_sessions,
-          contacts_count: apiContacts.length,
-          last_session_at: lastCheckTime || null,
-        });
-
-        // Check if there is an active session currently running in the database
         const running = apiSessions.find((s) => s.status === 'active');
         if (running && running.started_at) {
           const startedMs = Date.parse(running.started_at);
@@ -348,12 +322,6 @@ export default function DashboardPage() {
             locationMonitoringState: running.location_monitoring_state,
             updatedAt: running.updated_at,
           });
-        } else {
-          // Database confirms NO active session: ensure state and local storage are clean!
-          setActiveSessionId(null);
-          setSafetyStatus('inactive');
-          setElapsedSeconds(0);
-          await clearPersistedSession();
         }
       } catch {
         // Keep local/mock state when backend is unavailable
@@ -611,7 +579,7 @@ export default function DashboardPage() {
         apiClient.listSessions(),
       ]);
       const latestSession = apiSessions[0];
-      const lastCheckTime = me.last_session_at || latestSession?.ended_at || latestSession?.started_at;
+      const lastCheckTime = latestSession?.ended_at || latestSession?.started_at;
       const lastCheckLabel = lastCheckTime
         ? new Date(lastCheckTime).toLocaleString('en-IN', {
             month: 'short',
@@ -644,96 +612,73 @@ export default function DashboardPage() {
           tone: 'success',
         },
       ]);
-
-      saveCachedStats({
-        total_sessions: me.total_sessions,
-        contacts_count: me.contacts_count,
-        last_session_at: lastCheckTime || null,
-      });
     } catch {
       // Keep existing stats if backend is unreachable
     }
   }, []);
 
-  // Toggle Safety Mode (handles atomic activation, stop, DB finalization and storage cleanup)
+  // Toggle Safety Mode (optimistic UI + single-request activation for instant response)
   const handleToggleSafetyMode = async () => {
-    if (sessionActionLockRef.current) return;
-    sessionActionLockRef.current = true;
+    if (safetyStatus === 'inactive') {
+      if (!canActivateSafetyMode) {
+        setComingSoonFeature(
+          activationRequirementMessage ||
+            'Enable location permission and live GPS tracking before activating Safety Mode.'
+        );
+        return;
+      }
 
-    try {
-      if (safetyStatus === 'inactive') {
-        if (!canActivateSafetyMode) {
-          setComingSoonFeature(
-            activationRequirementMessage ||
-              'Enable location permission and live GPS tracking before activating Safety Mode.'
-          );
-          return;
-        }
+      const nowIso = new Date().toISOString();
+      const tempSessionId = `session_${Date.now()}`;
 
-        const nowIso = new Date().toISOString();
-        let sessionId = `session_${Date.now()}`;
+      // Immediate optimistic UI transition
+      setActiveSessionId(tempSessionId);
+      setElapsedSeconds(0);
+      setSafetyStatus('active');
 
-        // Immediate optimistic UI transition
-        setActiveSessionId(sessionId);
-        setElapsedSeconds(0);
-        setSafetyStatus('active');
-
+      // Persist in background without blocking the UI
+      void (async () => {
+        let sessionId = tempSessionId;
         try {
           const activated = await apiClient.createSession(true);
           sessionId = activated.session_id;
           setActiveSessionId(sessionId);
-          await savePersistedSession({
-            sessionId,
-            status: 'active',
-            startedAt: activated.started_at || nowIso,
-            endedAt: null,
-            voiceMonitoringState: 'mock_active',
-            locationMonitoringState: 'active',
-            updatedAt: nowIso,
-          });
           void refreshDashboardStats();
         } catch {
-          // Offline fallback
-          await savePersistedSession({
-            sessionId,
-            status: 'active',
-            startedAt: nowIso,
-            endedAt: null,
-            voiceMonitoringState: 'mock_active',
-            locationMonitoringState: 'active',
-            updatedAt: nowIso,
-          });
+          // Keep local session ID when offline
         }
-      } else {
-        const stoppingSessionId = activeSessionId;
 
-        // Immediate optimistic UI transition to inactive
-        setActiveSessionId(null);
-        setSafetyStatus('inactive');
-        setElapsedSeconds(0);
-        setRiskEvaluation(null);
+        await savePersistedSession({
+          sessionId,
+          status: 'active',
+          startedAt: nowIso,
+          endedAt: null,
+          voiceMonitoringState: 'mock_active',
+          locationMonitoringState: 'active',
+          updatedAt: nowIso,
+        });
+      })();
+    } else {
+      const stoppingSessionId = activeSessionId;
 
-        // Immediate storage cleanup
-        await clearPersistedSession();
+      // Immediate optimistic UI transition
+      setActiveSessionId(null);
+      setSafetyStatus('inactive');
+      setElapsedSeconds(0);
+      setRiskEvaluation(null);
 
-        // Safely finalize and persist to database
-        try {
-          if (stoppingSessionId && !stoppingSessionId.startsWith('session_')) {
-            await apiClient.updateSession(stoppingSessionId, 'stopped').catch(() => null);
+      // Persist stop + refresh stats in background without blocking the UI
+      void (async () => {
+        if (stoppingSessionId && !stoppingSessionId.startsWith('session_')) {
+          try {
+            await apiClient.updateSession(stoppingSessionId, 'stopped');
+            void refreshDashboardStats();
+          } catch {
+            // Proceed with local stop
           }
-          await apiClient.stopActiveSession().catch(() => null);
-        } catch {
-          // Network errors ignored
         }
-
-        // Re-clear persisted session in case any background operation wrote
         await clearPersistedSession();
-
-        // Refresh stats from database to immediately reflect finalized session
-        await refreshDashboardStats();
-      }
-    } finally {
-      sessionActionLockRef.current = false;
+      })();
     }
   };
 
@@ -1189,14 +1134,16 @@ export default function DashboardPage() {
           onAnalysisComplete={handleVoiceAnalysisComplete}
         />
 
-        {/* 6. Emergency Alert Status */}
-        <EmergencyAlertStatusCard
-          activeAlert={activeAlert}
-          location={location}
-          identifiedAddress={identifiedAddress}
-          onResolveAlert={handleResolveAlert}
-          onTriggerManualSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Manual SOS button clicked')}
-        />
+        {/* Active Emergency Alert Banner (only shown during active emergency) */}
+        {activeAlert && activeAlert.status !== 'RESOLVED' && (
+          <EmergencyAlertStatusCard
+            activeAlert={activeAlert}
+            location={location}
+            identifiedAddress={identifiedAddress}
+            onResolveAlert={handleResolveAlert}
+            onTriggerManualSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Manual SOS button clicked')}
+          />
+        )}
 
         {/* 7. Quick Status Cards and Safety Tips */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-start">

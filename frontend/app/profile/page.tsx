@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
-import { Clock, Shield, ShieldCheck, UserCheck, Users } from 'lucide-react';
+import { Clock, Shield, UserCheck, Users } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -241,25 +241,6 @@ export default function ProfilePage() {
                   {hasActiveSession ? 'Active Session' : 'Standby'}
                 </span>
               </div>
-            </Card>
-
-            <Card variant="filled" className="p-gutter-lg flex flex-col gap-gutter-sm">
-              <div className="flex items-center gap-gutter-sm">
-                <span className="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center">
-                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                </span>
-                <h2 className="font-body text-title-lg text-light-on-primary-container">
-                  PWA &amp; Privacy
-                </h2>
-              </div>
-              <p className="font-body text-body-md text-light-on-surface text-pretty">
-                Active Safety Sessions are saved in IndexedDB for safe recovery if your browser
-                reloads.
-              </p>
-              <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-                Himmat never records audio indefinitely in the background. Voice monitoring is a
-                session-scoped interface for the voice module.
-              </p>
             </Card>
           </div>
         </div>
