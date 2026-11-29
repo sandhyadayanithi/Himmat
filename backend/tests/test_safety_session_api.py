@@ -88,37 +88,59 @@ def test_register_and_profile_flow() -> None:
 def test_contacts_crud_and_ownership_isolation() -> None:
     global _active_claims
 
+    # Register second user (Bob/Other) so Maya can add them by email
+    _active_claims = FirebaseClaims(uid="firebase-uid-other", email="other@hershield.app")
+    req("POST", "/api/v1/auth/register", json={"full_name": "Other User"})
+
+    # Register Maya and add Other User by registered email
+    _active_claims = FirebaseClaims(uid="firebase-uid-maya", email="maya@hershield.app")
     req("POST", "/api/v1/auth/register", json={"full_name": "Maya Lin"})
+
+    # Nonexistent email must return 404
+    missing_resp = req(
+        "POST",
+        "/api/v1/contacts",
+        json={"email": "nobody@hershield.app", "relationship_type": "Friend"},
+    )
+    assert missing_resp.status_code == 404
 
     create_resp = req(
         "POST",
         "/api/v1/contacts",
         json={
-            "name": "Mom",
-            "relationship_type": "Mother",
-            "phone": "+1 (555) 234-8910",
+            "email": "other@hershield.app",
+            "relationship_type": "Sister",
             "is_primary": True,
         },
     )
     assert create_resp.status_code == 201
     contact_id = create_resp.json()["id"]
+    assert create_resp.json()["email"] == "other@hershield.app"
+    assert create_resp.json()["contact_user_id"] is not None
+
+    # Duplicate contact must be rejected with 409
+    dup_resp = req(
+        "POST",
+        "/api/v1/contacts",
+        json={"email": "other@hershield.app", "relationship_type": "Sister"},
+    )
+    assert dup_resp.status_code == 409
 
     list_resp = req("GET", "/api/v1/contacts")
     assert list_resp.status_code == 200
     assert len(list_resp.json()) == 1
-    assert list_resp.json()[0]["name"] == "Mom"
+    assert list_resp.json()[0]["name"] == "Other User"
 
     update_resp = req(
         "PATCH",
         f"/api/v1/contacts/{contact_id}",
-        json={"phone": "+1 (555) 234-9999"},
+        json={"relationship_type": "Best Friend"},
     )
     assert update_resp.status_code == 200
-    assert update_resp.json()["phone"] == "+1 (555) 234-9999"
+    assert update_resp.json()["relationship_type"] == "Best Friend"
 
     # Switch to a second user and ensure they cannot access or delete Maya's contact
     _active_claims = FirebaseClaims(uid="firebase-uid-other", email="other@hershield.app")
-    req("POST", "/api/v1/auth/register", json={"full_name": "Other User"})
     assert req("GET", "/api/v1/contacts").json() == []
     assert req("DELETE", f"/api/v1/contacts/{contact_id}").status_code == 404
 

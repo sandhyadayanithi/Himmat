@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
-import { Pencil, Plus, Star, Trash2, Users } from 'lucide-react';
+import { Bell, Pencil, Plus, Send, Star, Trash2, Users } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -13,6 +13,7 @@ import { clearMockSession, createUserFromAuth, getMockSession } from '@/lib/auth
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient, type ApiContact } from '@/lib/api-client';
 import { clearPersistedSession, loadCachedStats, saveCachedStats } from '@/lib/session-db';
+import { pushNotificationService } from '@/lib/push-notification-service';
 import type { EmergencyContact, UserProfile } from '@/types/hershield';
 
 interface ContactItem extends EmergencyContact {
@@ -28,7 +29,9 @@ function toContactItem(c: ApiContact, idx: number): ContactItem {
   const tones: EmergencyContact['avatarTone'][] = ['primary', 'secondary', 'neutral'];
   return {
     id: c.id,
+    contact_user_id: c.contact_user_id,
     name: c.name,
+    email: c.email,
     relationship: c.relationship_type,
     phone: c.phone,
     initials,
@@ -44,10 +47,13 @@ export default function ContactsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [relationship, setRelationship] = useState('');
-  const [phone, setPhone] = useState('');
   const [isPrimary, setIsPrimary] = useState(false);
+  const [testingContactId, setTestingContactId] = useState<string | null>(null);
+  const [testPushFeedback, setTestPushFeedback] = useState<
+    Record<string, { tone: 'success' | 'warning' | 'error'; text: string }>
+  >({});
   const [statusMessage, setStatusMessage] = useState<{
     text: string;
     tone: 'success' | 'error';
@@ -87,7 +93,6 @@ export default function ContactsPage() {
         try {
           await loadContactsFromDb();
         } catch {
-          // Ensure user record exists in PostgreSQL, then retry loading contacts
           await apiClient.registerUser({
             full_name: displayName,
             email: fbUser.email || undefined,
@@ -111,17 +116,16 @@ export default function ContactsPage() {
 
   const resetForm = () => {
     setEditingId(null);
-    setName('');
+    setEmail('');
     setRelationship('');
-    setPhone('');
     setIsPrimary(false);
   };
 
   const handleSaveContact = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!name.trim() || !relationship.trim() || !phone.trim()) {
+    if ((!editingId && !email.trim()) || !relationship.trim()) {
       setStatusMessage({
-        text: 'Please fill in name, relationship, and phone number.',
+        text: 'Please enter a registered Himmat email address and relationship.',
         tone: 'error',
       });
       return;
@@ -132,23 +136,23 @@ export default function ContactsPage() {
     try {
       if (editingId) {
         await apiClient.updateContact(editingId, {
-          name: name.trim(),
           relationship_type: relationship.trim(),
-          phone: phone.trim(),
           is_primary: isPrimary,
         });
         await loadContactsFromDb();
-        setStatusMessage({ text: 'Emergency contact updated in database.', tone: 'success' });
+        setStatusMessage({ text: 'Trusted contact updated.', tone: 'success' });
         resetForm();
       } else {
         await apiClient.createContact({
-          name: name.trim(),
+          email: email.trim().toLowerCase(),
           relationship_type: relationship.trim(),
-          phone: phone.trim(),
           is_primary: isPrimary,
         });
         await loadContactsFromDb();
-        setStatusMessage({ text: 'Emergency contact saved to database.', tone: 'success' });
+        setStatusMessage({
+          text: 'Trusted Himmat user linked and saved to your contacts.',
+          tone: 'success',
+        });
         resetForm();
       }
     } catch (err) {
@@ -156,7 +160,7 @@ export default function ContactsPage() {
         text:
           err instanceof Error
             ? err.message
-            : 'Failed to save contact. Make sure you are signed in and the backend is running.',
+            : 'Failed to link contact. Ensure the email belongs to a registered Himmat user.',
         tone: 'error',
       });
     } finally {
@@ -166,9 +170,8 @@ export default function ContactsPage() {
 
   const handleEdit = (contact: ContactItem) => {
     setEditingId(contact.id);
-    setName(contact.name);
+    setEmail(contact.email || '');
     setRelationship(contact.relationship);
-    setPhone(contact.phone);
     setIsPrimary(Boolean(contact.isPrimary));
     setStatusMessage(null);
   };
@@ -178,7 +181,7 @@ export default function ContactsPage() {
       await apiClient.deleteContact(contactId);
       await loadContactsFromDb();
       if (editingId === contactId) resetForm();
-      setStatusMessage({ text: 'Emergency contact removed from database.', tone: 'success' });
+      setStatusMessage({ text: 'Trusted contact removed.', tone: 'success' });
     } catch (err) {
       setStatusMessage({
         text: err instanceof Error ? err.message : 'Unable to delete contact.',
@@ -187,7 +190,58 @@ export default function ContactsPage() {
     }
   };
 
+  const handleTestPush = async (contact: ContactItem) => {
+    setTestingContactId(contact.id);
+    setTestPushFeedback((prev) => ({
+      ...prev,
+      [contact.id]: { tone: 'warning', text: 'Sending test push notification...' },
+    }));
+
+    try {
+      const res = await apiClient.sendTestPush(contact.id);
+      if (!res.success || res.status === 'FAILED' || res.status === 'NO_DEVICES') {
+        setTestPushFeedback((prev) => ({
+          ...prev,
+          [contact.id]: {
+            tone: res.status === 'NO_DEVICES' ? 'warning' : 'error',
+            text: res.error_message || 'Test push could not be sent.',
+          },
+        }));
+        return;
+      }
+
+      if (res.status === 'QUEUED') {
+        setTestPushFeedback((prev) => ({
+          ...prev,
+          [contact.id]: {
+            tone: 'warning',
+            text: `Push notification queued by Appwrite (${res.devices_targeted || 1} device).`,
+          },
+        }));
+      } else {
+        setTestPushFeedback((prev) => ({
+          ...prev,
+          [contact.id]: {
+            tone: 'success',
+            text: `Test push sent to ${contact.name} (${res.devices_targeted || 1} device).`,
+          },
+        }));
+      }
+    } catch (err) {
+      setTestPushFeedback((prev) => ({
+        ...prev,
+        [contact.id]: {
+          tone: 'error',
+          text: err instanceof Error ? err.message : 'Unable to send test push.',
+        },
+      }));
+    } finally {
+      setTestingContactId(null);
+    }
+  };
+
   const handleLogout = async () => {
+    await pushNotificationService.unsubscribe();
     const auth = getFirebaseAuth();
     if (auth) await signOut(auth).catch(() => undefined);
     clearMockSession();
@@ -202,10 +256,10 @@ export default function ContactsPage() {
       <main className="flex-1 w-full max-w-6xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-lg sm:py-gutter-xl flex flex-col gap-gutter-xl">
         <section className="flex flex-col gap-gutter-xs">
           <h1 className="font-headline text-display-lg-mobile sm:text-display-lg text-light-on-surface">
-            Emergency Contacts
+            Trusted Contacts
           </h1>
           <p className="font-body text-body-lg text-light-on-surface-variant">
-            Add and manage the trusted people Himmat can notify during an active safety session.
+            Link registered Himmat users by email so they receive instant push & in-app SOS alerts.
           </p>
         </section>
 
@@ -230,20 +284,23 @@ export default function ContactsPage() {
                 <Plus className="w-4 h-4" aria-hidden="true" />
               </span>
               <h2 className="font-body text-title-lg text-light-on-surface">
-                {editingId ? 'Edit Contact' : 'Add Contact'}
+                {editingId ? 'Edit Trusted Contact' : 'Add Trusted Contact'}
               </h2>
             </div>
 
             <form onSubmit={handleSaveContact} className="flex flex-col gap-gutter-md">
               <label className="flex flex-col gap-gutter-xs">
-                <span className="font-body text-label-md text-light-on-surface">Name</span>
+                <span className="font-body text-label-md text-light-on-surface">
+                  Registered Himmat Email
+                </span>
                 <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Mom"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="trusted.friend@example.com"
                   required
-                  className="w-full rounded-md border border-light-outline-variant bg-light-surface px-gutter-md py-2.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/30 focus:outline-none"
+                  disabled={Boolean(editingId)}
+                  className="w-full rounded-md border border-light-outline-variant bg-light-surface px-gutter-md py-2.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/30 focus:outline-none disabled:opacity-60"
                 />
               </label>
 
@@ -253,21 +310,9 @@ export default function ContactsPage() {
                   type="text"
                   value={relationship}
                   onChange={(e) => setRelationship(e.target.value)}
-                  placeholder="Mother / Best Friend"
+                  placeholder="Sister / Best Friend / Parent"
                   required
                   className="w-full rounded-md border border-light-outline-variant bg-light-surface px-gutter-md py-2.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/30 focus:outline-none"
-                />
-              </label>
-
-              <label className="flex flex-col gap-gutter-xs">
-                <span className="font-body text-label-md text-light-on-surface">Phone number</span>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+1 (555) 234-8910"
-                  required
-                  className="w-full rounded-md border border-light-outline-variant bg-light-surface px-gutter-md py-2.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/30 focus:outline-none"
                 />
               </label>
 
@@ -289,7 +334,7 @@ export default function ContactsPage() {
                     ? 'Saving...'
                     : editingId
                       ? 'Save Changes'
-                      : 'Add Contact'}
+                      : 'Add Trusted User'}
                 </Button>
                 {editingId && (
                   <Button type="button" variant="secondary" onClick={resetForm}>
@@ -306,7 +351,7 @@ export default function ContactsPage() {
               <div className="flex items-center gap-gutter-sm">
                 <Users className="w-5 h-5 text-light-on-surface-variant" aria-hidden="true" />
                 <h2 className="font-body text-title-lg text-light-on-surface">
-                  Trusted Contacts
+                  Trusted Connections
                 </h2>
                 <StatusBadge variant="numeric">{contacts.length}</StatusBadge>
               </div>
@@ -314,11 +359,11 @@ export default function ContactsPage() {
 
             {isLoading ? (
               <p className="font-body text-body-md text-light-on-surface-variant py-gutter-lg text-center">
-                Loading your emergency contacts...
+                Loading your trusted contacts...
               </p>
             ) : contacts.length === 0 ? (
               <p className="font-body text-body-md text-light-on-surface-variant py-gutter-lg text-center">
-                No emergency contacts added yet. Add your first trusted contact using the form.
+                No trusted contacts linked yet. Enter a registered Himmat user&apos;s email to connect.
               </p>
             ) : (
               <div className="divide-y divide-light-outline-variant">
@@ -332,8 +377,8 @@ export default function ContactsPage() {
                         {contact.initials}
                       </div>
                       <div className="flex flex-col">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-body text-title-md text-light-on-surface">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-body text-title-md text-light-on-surface font-semibold">
                             {contact.name}
                           </span>
                           {contact.isPrimary && (
@@ -342,17 +387,47 @@ export default function ContactsPage() {
                               Primary
                             </span>
                           )}
+                          {!contact.contact_user_id && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-semibold">
+                              <Bell className="w-3 h-3" aria-hidden="true" />
+                              Unlinked legacy contact
+                            </span>
+                          )}
                         </div>
                         <span className="font-body text-body-md text-light-on-surface-variant">
-                          {contact.relationship} ·{' '}
-                          <span className="font-mono text-mono-sm tabular-nums">
-                            {contact.phone}
-                          </span>
+                          {contact.relationship}
+                          {contact.email ? ` · ${contact.email}` : ''}
                         </span>
+                        {testPushFeedback[contact.id] && (
+                          <span
+                            className={`mt-1 text-xs font-body font-semibold ${
+                              testPushFeedback[contact.id].tone === 'success'
+                                ? 'text-on-success-tint'
+                                : testPushFeedback[contact.id].tone === 'warning'
+                                ? 'text-amber-800'
+                                : 'text-danger'
+                            }`}
+                          >
+                            {testPushFeedback[contact.id].text}
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-gutter-xs pl-14 sm:pl-0">
+                    <div className="flex flex-wrap items-center gap-gutter-xs pl-14 sm:pl-0">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={testingContactId === contact.id || !contact.contact_user_id}
+                        onClick={() => void handleTestPush(contact)}
+                        aria-label={`Send Test Push to ${contact.name}`}
+                      >
+                        <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {testingContactId === contact.id ? 'Sending...' : 'Test Push'}
+                        </span>
+                      </Button>
                       <Button
                         type="button"
                         variant="secondary"

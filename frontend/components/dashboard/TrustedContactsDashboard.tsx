@@ -88,7 +88,7 @@ export function TrustedContactsDashboard({
               <div className="flex items-center gap-2.5 self-end sm:self-auto">
                 <div className="flex items-center gap-1.5 font-body text-label-sm font-semibold px-2.5 py-1 rounded-full bg-pastel-mint border border-[#1E1E1E] text-[#1E1E1E]">
                   <Smartphone className="w-3.5 h-3.5" />
-                  <span>{contact.notificationStatus === 'DELIVERED' ? 'Delivered' : 'Ready'}</span>
+                  <span>{contact.notificationStatus === 'SENT' ? 'Sent' : 'Ready'}</span>
                 </div>
 
                 <Button

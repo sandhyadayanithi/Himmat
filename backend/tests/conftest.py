@@ -14,8 +14,7 @@ os.environ["SQLITE_FALLBACK_URL"] = "sqlite:///./test_hershield.db"
 os.environ["FCM_MOCK_MODE"] = "true"
 os.environ["APPWRITE_API_KEY"] = ""
 os.environ["APPWRITE_PROJECT_ID"] = ""
-os.environ["APPWRITE_BIRD_SMS_PROVIDER_ID"] = ""
-os.environ["BIRD_API_KEY"] = ""
+os.environ["APPWRITE_PUSH_PROVIDER_ID"] = ""
 
 import pytest
 from fastapi.testclient import TestClient

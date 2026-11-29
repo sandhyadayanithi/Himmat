@@ -3,12 +3,13 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
   CheckCircle,
   Clock,
   Copy,
   ExternalLink,
+  Eye,
   MapPin,
-  MessageSquare,
   Radio,
   ShieldCheck,
   XCircle,
@@ -66,11 +67,17 @@ export function EmergencyAlertStatusCard({
       ? `https://maps.google.com/?q=${activeAlert.latitude},${activeAlert.longitude}`
       : null);
 
-  const smsLogs = (activeAlert.notifications || []).filter(
-    (n) => n.channel === 'BIRD_SMS'
+  const pushLogs = (activeAlert.notifications || []).filter(
+    (n) => n.channel === 'APPWRITE_PUSH'
   );
-  const smsSucceeded = smsLogs.filter((n) => n.status !== 'FAILED');
-  const smsFailed = smsLogs.filter((n) => n.status === 'FAILED');
+  const ackedCount = pushLogs.filter((n) => n.status === 'ACKNOWLEDGED').length;
+  const openedCount = pushLogs.filter(
+    (n) => n.status === 'OPENED' || n.status === 'ACKNOWLEDGED'
+  ).length;
+  const sentCount = pushLogs.filter((n) => n.status === 'SENT').length;
+  const queuedCount = pushLogs.filter((n) => n.status === 'QUEUED').length;
+  const inAppOnlyCount = pushLogs.filter((n) => n.status === 'CREATED').length;
+  const failedCount = pushLogs.filter((n) => n.status === 'FAILED').length;
 
   const isAutomatic =
     activeAlert.trigger_source === 'AUTOMATIC_VOICE_RISK' ||
@@ -136,7 +143,7 @@ export function EmergencyAlertStatusCard({
           </div>
         </div>
 
-        {/* Persisted Alert Progress & Delivery Status */}
+        {/* Persisted Alert Progress & Push Notification Status */}
         <div className="p-3 sm:p-3.5 rounded-xl bg-white border-2 border-[#1E1E1E] flex flex-col gap-2.5 text-sm">
           {/* 1. Alert Created */}
           <div className="flex items-center gap-2 text-on-success-tint font-body">
@@ -153,7 +160,7 @@ export function EmergencyAlertStatusCard({
                 <MapPin className="w-4 h-4 text-on-success-tint shrink-0 mt-0.5" aria-hidden="true" />
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span className="font-semibold text-on-success-tint">
-                    Location fetched & attached:
+                    Location attached:
                   </span>
                   <span className="text-xs text-[#1E1E1E]">
                     {activeAlert.address && activeAlert.address !== 'Location unavailable'
@@ -172,51 +179,80 @@ export function EmergencyAlertStatusCard({
             )}
           </div>
 
-          {/* 3. SMS Delivery Status (strictly from persisted backend logs) */}
+          {/* 3. Push Notification & Acknowledgement Status */}
           <div className="flex flex-col gap-1.5 font-body">
-            {smsLogs.length === 0 ? (
+            {pushLogs.length === 0 ? (
               <div className="flex items-start gap-2 text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-2.5 py-2">
                 <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
                 <span className="text-xs sm:text-sm font-semibold">
-                  No trusted emergency contacts available — SMS alert could not be sent.
-                </span>
-              </div>
-            ) : smsFailed.length === smsLogs.length ? (
-              <div className="flex items-start gap-2 text-red-900 bg-red-50 border border-red-300 rounded-lg px-2.5 py-2">
-                <XCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />
-                <span className="text-xs sm:text-sm font-semibold">
-                  SMS delivery failed for {smsFailed.length}{' '}
-                  {smsFailed.length === 1 ? 'contact' : 'contacts'}.
+                  No trusted Himmat contacts linked yet — no recipients could be notified.
                 </span>
               </div>
             ) : (
-              <div className="flex items-center gap-2 text-on-success-tint">
-                <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="font-semibold">
-                  SMS sent to {smsSucceeded.length} trusted{' '}
-                  {smsSucceeded.length === 1 ? 'contact' : 'contacts'}
-                  {smsFailed.length > 0 ? ` (${smsFailed.length} failed)` : ''}
-                </span>
+              <div className="flex flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#1E1E1E]">
+                    <Bell className="w-4 h-4 text-sos-coral" aria-hidden="true" />
+                    {pushLogs.length} trusted {pushLogs.length === 1 ? 'contact' : 'contacts'} notified
+                  </span>
+                  {sentCount > 0 && (
+                    <span className="text-on-success-tint font-semibold">
+                      · {sentCount} push sent
+                    </span>
+                  )}
+                  {queuedCount > 0 && (
+                    <span className="text-amber-800 font-semibold">
+                      · {queuedCount} queued by Appwrite
+                    </span>
+                  )}
+                  {inAppOnlyCount > 0 && (
+                    <span className="text-amber-800 font-semibold">
+                      · {inAppOnlyCount} in-app alert only (no registered device)
+                    </span>
+                  )}
+                  {failedCount > 0 && (
+                    <span className="text-red-700 font-semibold inline-flex items-center gap-1">
+                      <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                      {failedCount} push failed
+                    </span>
+                  )}
+                </div>
+
+                {/* Opened & Acknowledged Counts */}
+                <div className="flex flex-wrap items-center gap-3 pl-5 text-xs text-light-on-surface-variant">
+                  <span className="inline-flex items-center gap-1">
+                    <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                    Opened: <strong className="text-[#1E1E1E]">{openedCount}</strong>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-on-success-tint" aria-hidden="true" />
+                    Responding: <strong className="text-on-success-tint">{ackedCount}</strong>
+                  </span>
+                </div>
               </div>
             )}
 
-            {smsLogs.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pl-6">
-                {smsLogs.map((log) => {
+            {pushLogs.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pl-5">
+                {pushLogs.map((log) => {
                   const isFailed = log.status === 'FAILED';
+                  const isAcked = log.status === 'ACKNOWLEDGED';
+                  const isPending = log.status === 'QUEUED' || log.status === 'CREATED';
                   return (
                     <span
                       key={log.id}
+                      title={log.error_message || undefined}
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs ${
                         isFailed
                           ? 'bg-red-50 border-red-300 text-red-900'
+                          : isAcked
+                          ? 'bg-emerald-100 border-emerald-500 text-emerald-950'
+                          : isPending
+                          ? 'bg-amber-50 border-amber-300 text-amber-900'
                           : 'bg-emerald-50 border-emerald-300 text-emerald-900'
                       }`}
                     >
                       <span className="font-semibold">{log.contact_name}</span>
-                      <span className="font-mono text-[10px] opacity-80">
-                        ({log.contact_target})
-                      </span>
                       <span className="font-mono text-[10px] font-bold uppercase">
                         · {log.status}
                       </span>

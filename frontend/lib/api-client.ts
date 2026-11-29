@@ -9,6 +9,7 @@ import { getFirebaseIdToken } from '@/lib/firebase';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import type {
   EmergencyAlertItem,
+  IncomingAlertItem,
   LocationTelemetry,
   RiskEvaluationResult,
 } from '@/types/hershield';
@@ -32,9 +33,11 @@ export interface ApiUser {
 export interface ApiContact {
   id: string;
   user_id: string;
+  contact_user_id: string | null;
   name: string;
+  email: string | null;
   relationship_type: string;
-  phone: string;
+  phone: string | null;
   is_primary: boolean;
   created_at: string;
   updated_at: string;
@@ -108,9 +111,8 @@ export const apiClient = {
   listContacts: () => apiFetch<ApiContact[]>('/api/v1/contacts'),
 
   createContact: (payload: {
-    name: string;
+    email: string;
     relationship_type: string;
-    phone: string;
     is_primary: boolean;
   }) =>
     apiFetch<ApiContact>('/api/v1/contacts', {
@@ -121,9 +123,7 @@ export const apiClient = {
   updateContact: (
     contactId: string,
     payload: {
-      name?: string;
       relationship_type?: string;
-      phone?: string;
       is_primary?: boolean;
     }
   ) =>
@@ -135,6 +135,39 @@ export const apiClient = {
   deleteContact: (contactId: string) =>
     apiFetch<void>(`/api/v1/contacts/${contactId}`, {
       method: 'DELETE',
+    }),
+
+  sendTestPush: (contactId: string) =>
+    apiFetch<{
+      contact_id: string;
+      contact_name: string;
+      status: string;
+      success: boolean;
+      provider_message_id: string | null;
+      error_message: string | null;
+      devices_targeted?: number;
+    }>(`/api/v1/contacts/${contactId}/test-push`, { method: 'POST' }),
+
+  registerDevice: (payload: {
+    device_token: string;
+    platform: 'android' | 'ios' | 'web';
+    device_label?: string;
+  }) =>
+    apiFetch<{
+      id: string;
+      user_id: string;
+      platform: string;
+      appwrite_target_id: string;
+      is_active: boolean;
+    }>('/api/v1/devices/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  unregisterDevice: (deviceToken: string) =>
+    apiFetch<void>('/api/v1/devices/unregister', {
+      method: 'DELETE',
+      body: JSON.stringify({ device_token: deviceToken }),
     }),
 
   createSession: (activateImmediately = false) =>
@@ -285,6 +318,25 @@ export const apiClient = {
    */
   listMyAlerts: (limit = 100) =>
     apiFetch<{ total: number; alerts: EmergencyAlertItem[] }>(`/api/v1/alerts/my?limit=${limit}`),
+
+  /**
+   * Fetch persistent incoming SOS alerts intended for the authenticated trusted contact.
+   */
+  listIncomingAlerts: (limit = 50) =>
+    apiFetch<{ total: number; alerts: IncomingAlertItem[] }>(`/api/v1/alerts/incoming?limit=${limit}`),
+
+  getAlertDetail: (alertId: string) =>
+    apiFetch<EmergencyAlertItem>(`/api/v1/alerts/${encodeURIComponent(alertId)}`),
+
+  markAlertOpened: (alertId: string) =>
+    apiFetch<EmergencyAlertItem>(`/api/v1/alerts/${encodeURIComponent(alertId)}/open`, {
+      method: 'POST',
+    }),
+
+  acknowledgeAlert: (alertId: string) =>
+    apiFetch<EmergencyAlertItem>(`/api/v1/alerts/${encodeURIComponent(alertId)}/acknowledge`, {
+      method: 'POST',
+    }),
 
   /**
    * Fetch alert events history.

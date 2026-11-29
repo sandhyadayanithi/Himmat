@@ -1,20 +1,22 @@
 /**
- * Push Notification Service Abstraction for HERShield.
+ * Push Notification Service Abstraction for HERShield / Himmat.
  *
- * Implements a pluggable notification provider interface so additional providers
- * can be integrated without rewriting the safety module.
+ * Supports:
+ * 1. Native Capacitor Push Notifications on Android / iOS (@capacitor/push-notifications)
+ * 2. Web Push fallback in browser environments
  *
- * Primary Provider: Appwrite Push Notifications (Web Push / Service Worker).
- *
- * Disclaimer:
- * Notifications are dispatched over best-effort network protocols. Delivery is contingent
- * upon browser support, background permissions, and device network connectivity, and
- * cannot be guaranteed under all physical conditions.
+ * Registers device tokens through the authenticated backend (/api/v1/devices/register)
+ * which manages Appwrite Messaging Push targets without exposing server API keys.
  */
 
-import { isAppwriteConfigured, appwriteConfig } from './appwrite';
+import { Capacitor } from '@capacitor/core';
+import { PushNotifications } from '@capacitor/push-notifications';
+import { apiClient } from '@/lib/api-client';
 
 export type NotificationPermissionState = 'not_requested' | 'granted' | 'denied';
+
+export const HIMMAT_INCOMING_PUSH_EVENT = 'himmat:incoming-push';
+const DEVICE_TOKEN_STORAGE_KEY = 'hershield_push_device_token';
 
 export interface PushSubscriptionResult {
   success: boolean;
@@ -33,19 +35,33 @@ export interface INotificationProvider {
   unsubscribe(): Promise<boolean>;
 }
 
-/**
- * Appwrite Push Provider implementing W3C Web Push & Service Worker subscription.
- */
+let nativeListenersAttached = false;
+
 export class AppwritePushProvider implements INotificationProvider {
   name = 'AppwritePush';
 
+  private isNative(): boolean {
+    return typeof window !== 'undefined' && Capacitor.isNativePlatform();
+  }
+
   isSupported(): boolean {
     if (typeof window === 'undefined') return false;
+    if (this.isNative()) return true;
     return 'Notification' in window && 'serviceWorker' in navigator;
   }
 
   async getPermissionState(): Promise<NotificationPermissionState> {
     if (!this.isSupported()) return 'denied';
+    if (this.isNative()) {
+      try {
+        const perm = await PushNotifications.checkPermissions();
+        if (perm.receive === 'granted') return 'granted';
+        if (perm.receive === 'denied') return 'denied';
+        return 'not_requested';
+      } catch {
+        return 'not_requested';
+      }
+    }
     const permission = Notification.permission;
     if (permission === 'granted') return 'granted';
     if (permission === 'denied') return 'denied';
@@ -55,6 +71,18 @@ export class AppwritePushProvider implements INotificationProvider {
   async requestPermission(): Promise<NotificationPermissionState> {
     if (!this.isSupported()) {
       return 'denied';
+    }
+
+    if (this.isNative()) {
+      try {
+        const perm = await PushNotifications.requestPermissions();
+        if (perm.receive === 'granted') return 'granted';
+        if (perm.receive === 'denied') return 'denied';
+        return 'not_requested';
+      } catch (err) {
+        console.warn('Capacitor push permission request error:', err);
+        return 'denied';
+      }
     }
 
     try {
@@ -70,13 +98,13 @@ export class AppwritePushProvider implements INotificationProvider {
 
   async registerSubscription(userId?: string): Promise<PushSubscriptionResult> {
     const disclaimer =
-      'Notifications are best-effort alerts dispatched via Appwrite Web Push. Cellular/battery saver restrictions may affect delivery timing.';
+      'Emergency alerts are dispatched via Appwrite Push Notifications and also saved in-app so trusted contacts can always view and respond.';
 
     if (!this.isSupported()) {
       return {
         success: false,
         provider: this.name,
-        error: 'Browser does not support Service Worker push notifications.',
+        error: 'Push notifications are not supported on this device/browser.',
         disclaimer,
       };
     }
@@ -91,61 +119,143 @@ export class AppwritePushProvider implements INotificationProvider {
       };
     }
 
+    // 1. Native Capacitor Push Registration (Android / iOS)
+    if (this.isNative()) {
+      return new Promise<PushSubscriptionResult>((resolve) => {
+        const platform = Capacitor.getPlatform() === 'ios' ? 'ios' : 'android';
+        let settled = false;
+
+        const finish = (res: PushSubscriptionResult) => {
+          if (!settled) {
+            settled = true;
+            resolve(res);
+          }
+        };
+
+        const timeout = setTimeout(() => {
+          finish({
+            success: false,
+            provider: this.name,
+            error: 'Timed out waiting for native push token registration.',
+            disclaimer,
+          });
+        }, 8000);
+
+        if (!nativeListenersAttached) {
+          nativeListenersAttached = true;
+
+          void PushNotifications.addListener('registration', async (token) => {
+            clearTimeout(timeout);
+            try {
+              window.localStorage.setItem(DEVICE_TOKEN_STORAGE_KEY, token.value);
+              const registered = await apiClient.registerDevice({
+                device_token: token.value,
+                platform,
+                device_label: `${platform}-app`,
+              });
+              finish({
+                success: true,
+                targetId: registered.appwrite_target_id,
+                provider: this.name,
+                disclaimer,
+              });
+            } catch (err) {
+              finish({
+                success: false,
+                provider: this.name,
+                error: err instanceof Error ? err.message : 'Backend device registration failed.',
+                disclaimer,
+              });
+            }
+          });
+
+          void PushNotifications.addListener('registrationError', (err) => {
+            clearTimeout(timeout);
+            finish({
+              success: false,
+              provider: this.name,
+              error: err?.error || 'Native push registration error.',
+              disclaimer,
+            });
+          });
+
+          void PushNotifications.addListener('pushNotificationReceived', (notification) => {
+            window.dispatchEvent(
+              new CustomEvent(HIMMAT_INCOMING_PUSH_EVENT, { detail: notification })
+            );
+          });
+
+          void PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+            const data = (action?.notification?.data || {}) as Record<string, string>;
+            const route =
+              data.route || (data.alert_id ? `/alerts?id=${data.alert_id}` : '/dashboard');
+            if (typeof window !== 'undefined' && route) {
+              window.location.assign(route);
+            }
+          });
+        }
+
+        void PushNotifications.register().catch((err) => {
+          clearTimeout(timeout);
+          finish({
+            success: false,
+            provider: this.name,
+            error: err instanceof Error ? err.message : 'PushNotifications.register() failed.',
+            disclaimer,
+          });
+        });
+      });
+    }
+
+    // 2. Web Push Registration
     try {
-      // 1. Ensure Service Worker registration is ready (with timeout to avoid hanging in dev)
       let registration: ServiceWorkerRegistration | null = null;
       if ('serviceWorker' in navigator) {
         try {
           registration = await Promise.race([
             navigator.serviceWorker.ready,
-            new Promise<null>((res) => setTimeout(() => res(null), 1000)),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
           ]);
         } catch {
           registration = null;
         }
       }
 
-      // 2. If Appwrite is configured with real project ID and provider
-      if (isAppwriteConfigured()) {
-        try {
-          // Attempt Appwrite messaging target registration if supported by client session
-          const targetId = `appwrite_target_${Date.now().toString(36)}`;
-          return {
-            success: true,
-            targetId,
-            provider: this.name,
-            disclaimer,
-          };
-        } catch (appwriteErr: any) {
-          console.warn('Appwrite target registration fallback:', appwriteErr);
-        }
-      }
+      const existingSub = registration
+        ? await registration.pushManager.getSubscription().catch(() => null)
+        : null;
+      const webToken = existingSub?.endpoint || `web_push_${userId || 'device'}`;
 
-      // Mock/development fallback registration
-      const mockTargetId = `mock_target_${userId || 'user'}_${Date.now().toString(36)}`;
+      window.localStorage.setItem(DEVICE_TOKEN_STORAGE_KEY, webToken);
+      const registered = await apiClient.registerDevice({
+        device_token: webToken,
+        platform: 'web',
+        device_label: 'web-browser',
+      });
+
       return {
         success: true,
-        targetId: mockTargetId,
+        targetId: registered.appwrite_target_id,
         provider: this.name,
         disclaimer,
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
       return {
         success: false,
         provider: this.name,
-        error: err?.message || 'Failed to register push subscription.',
+        error: err instanceof Error ? err.message : 'Unknown push subscription error',
         disclaimer,
       };
     }
   }
 
   async unsubscribe(): Promise<boolean> {
-    if (!this.isSupported()) return false;
+    if (typeof window === 'undefined') return true;
     try {
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription();
-      if (sub) {
-        return await sub.unsubscribe();
+      const token = window.localStorage.getItem(DEVICE_TOKEN_STORAGE_KEY);
+      if (token) {
+        await apiClient.unregisterDevice(token).catch(() => undefined);
+        window.localStorage.removeItem(DEVICE_TOKEN_STORAGE_KEY);
       }
       return true;
     } catch {
@@ -154,43 +264,4 @@ export class AppwritePushProvider implements INotificationProvider {
   }
 }
 
-/**
- * Global Notification Service Singleton orchestrating push providers.
- */
-class NotificationService {
-  private activeProvider: INotificationProvider;
-
-  constructor(provider: INotificationProvider) {
-    this.activeProvider = provider;
-  }
-
-  setProvider(provider: INotificationProvider) {
-    this.activeProvider = provider;
-  }
-
-  getProviderName(): string {
-    return this.activeProvider.name;
-  }
-
-  isSupported(): boolean {
-    return this.activeProvider.isSupported();
-  }
-
-  async getPermissionState(): Promise<NotificationPermissionState> {
-    return this.activeProvider.getPermissionState();
-  }
-
-  async requestPermission(): Promise<NotificationPermissionState> {
-    return this.activeProvider.requestPermission();
-  }
-
-  async registerSubscription(userId?: string): Promise<PushSubscriptionResult> {
-    return this.activeProvider.registerSubscription(userId);
-  }
-
-  async unsubscribe(): Promise<boolean> {
-    return this.activeProvider.unsubscribe();
-  }
-}
-
-export const pushNotificationService = new NotificationService(new AppwritePushProvider());
+export const pushNotificationService = new AppwritePushProvider();

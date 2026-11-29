@@ -75,7 +75,7 @@ async def health_check() -> dict[str, object]:
         "environment": settings.app_env,
         "database_configured": bool(settings.active_database_url),
         "appwrite_configured": settings.is_appwrite_configured,
-        "bird_sms_configured": settings.is_bird_sms_configured,
+        "appwrite_push_configured": settings.is_appwrite_push_configured,
         "bird_email_configured": settings.is_bird_email_configured,
         "map_provider": "OpenStreetMap",
         "firebase_project_id": settings.firebase_project_id or None,

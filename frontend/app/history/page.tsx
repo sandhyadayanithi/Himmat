@@ -210,12 +210,16 @@ export default function SafetyHistoryPage() {
     return items.sort((a, b) => b.timestamp - a.timestamp);
   }, [alerts, filter, sessions]);
 
-  const smsDeliveredTotal = useMemo(() => {
+  const pushNotifiedTotal = useMemo(() => {
     return alerts.reduce((acc, alert) => {
-      const sentCount = (alert.notifications || []).filter(
-        (n) => n.channel === 'BIRD_SMS' && n.status !== 'FAILED'
+      const notifiedCount = (alert.notifications || []).filter(
+        (n) =>
+          n.channel === 'APPWRITE_PUSH' &&
+          (n.status === 'SENT' ||
+            n.status === 'OPENED' ||
+            n.status === 'ACKNOWLEDGED')
       ).length;
-      return acc + sentCount;
+      return acc + notifiedCount;
     }, 0);
   }, [alerts]);
 
@@ -288,10 +292,10 @@ export default function SafetyHistoryPage() {
             </span>
             <div>
               <p className="font-body text-label-sm text-light-on-surface-variant">
-                SMS Alerts Dispatched
+                Push Alerts Sent / Acknowledged
               </p>
               <p className="font-mono text-xl font-bold text-[#1E1E1E]">
-                {smsDeliveredTotal}
+                {pushNotifiedTotal}
               </p>
             </div>
           </Card>
@@ -432,9 +436,17 @@ export default function SafetyHistoryPage() {
               const mapsUrl =
                 a.maps_link ||
                 (hasLocation ? `https://maps.google.com/?q=${a.latitude},${a.longitude}` : null);
-              const smsLogs = (a.notifications || []).filter((n) => n.channel === 'BIRD_SMS');
-              const smsSucceeded = smsLogs.filter((n) => n.status !== 'FAILED').length;
-              const smsFailed = smsLogs.filter((n) => n.status === 'FAILED').length;
+              const pushLogs = (a.notifications || []).filter((n) => n.channel === 'APPWRITE_PUSH');
+              const pushAcked = pushLogs.filter((n) => n.status === 'ACKNOWLEDGED').length;
+              const pushOpened = pushLogs.filter(
+                (n) => n.status === 'OPENED' || n.status === 'ACKNOWLEDGED'
+              ).length;
+              const pushSent = pushLogs.filter((n) => n.status === 'SENT').length;
+              const pushQueued = pushLogs.filter(
+                (n) => n.status === 'QUEUED' || n.status === 'CREATED'
+              ).length;
+              const pushFailed = pushLogs.filter((n) => n.status === 'FAILED').length;
+              const firstPushError = pushLogs.find((n) => n.error_message)?.error_message;
 
               return (
                 <Card
@@ -521,23 +533,46 @@ export default function SafetyHistoryPage() {
                     <div className="flex items-start gap-2 text-xs">
                       <MessageSquare className="w-4 h-4 text-[#1E1E1E] shrink-0 mt-0.5" aria-hidden="true" />
                       <div className="flex flex-col gap-1">
-                        <span className="text-light-on-surface-variant">SMS Delivery Status</span>
-                        {smsLogs.length === 0 ? (
+                        <span className="text-light-on-surface-variant">Push &amp; Response Status</span>
+                        {pushLogs.length === 0 ? (
                           <span className="font-body font-medium text-light-on-surface-variant">
                             No trusted contacts notified
                           </span>
                         ) : (
-                          <div className="flex flex-wrap items-center gap-2">
-                            {smsSucceeded > 0 && (
-                              <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
-                                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                {smsSucceeded} sent
-                              </span>
-                            )}
-                            {smsFailed > 0 && (
-                              <span className="inline-flex items-center gap-1 font-semibold text-red-700">
-                                <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                                {smsFailed} failed
+                          <div className="flex flex-col gap-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {pushAcked > 0 && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-emerald-900">
+                                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  {pushAcked} responding
+                                </span>
+                              )}
+                              {pushOpened > 0 && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
+                                  {pushOpened} opened
+                                </span>
+                              )}
+                              {pushSent > 0 && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
+                                  {pushSent} push sent
+                                </span>
+                              )}
+                              {pushQueued > 0 && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-amber-800">
+                                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                                  {pushQueued} queued / in-app
+                                </span>
+                              )}
+                              {pushFailed > 0 && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+                                  <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                  {pushFailed} failed
+                                </span>
+                              )}
+                            </div>
+                            {firstPushError && (
+                              <span className="text-[11px] text-light-on-surface-variant">
+                                {firstPushError}
                               </span>
                             )}
                           </div>
@@ -546,24 +581,28 @@ export default function SafetyHistoryPage() {
                     </div>
                   </div>
 
-                  {/* Per-Contact SMS Delivery Chips */}
-                  {smsLogs.length > 0 && (
+                  {/* Per-Contact Push & Acknowledgement Chips */}
+                  {pushLogs.length > 0 && (
                     <div className="flex flex-wrap gap-2 pt-1">
-                      {smsLogs.map((log) => {
+                      {pushLogs.map((log) => {
                         const failed = log.status === 'FAILED';
+                        const acked = log.status === 'ACKNOWLEDGED';
+                        const pending = log.status === 'QUEUED' || log.status === 'CREATED';
                         return (
                           <span
                             key={log.id}
+                            title={log.error_message || undefined}
                             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-body ${
                               failed
                                 ? 'bg-red-50 border-red-300 text-red-900'
+                                : acked
+                                ? 'bg-emerald-100 border-emerald-500 text-emerald-950'
+                                : pending
+                                ? 'bg-amber-50 border-amber-300 text-amber-900'
                                 : 'bg-emerald-50 border-emerald-300 text-emerald-900'
                             }`}
                           >
                             <span className="font-semibold">{log.contact_name}</span>
-                            <span className="font-mono text-[11px] opacity-80">
-                              ({log.contact_target})
-                            </span>
                             <span className="font-mono text-[10px] font-bold uppercase">
                               · {log.status}
                             </span>

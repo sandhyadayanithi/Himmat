@@ -1,12 +1,11 @@
-"""Emergency alert lifecycle management, FCM dispatch, and idempotency control."""
+"""Emergency alert lifecycle management, Appwrite Push dispatch, and idempotency control."""
 
 from datetime import datetime, timezone, timedelta
 import json
 import logging
-import uuid
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
-from sqlalchemy import desc
+from sqlalchemy import desc, or_
 
 from app.config import get_settings
 from app.models.alert import AlertEvent, EmergencyNotificationLog
@@ -16,6 +15,8 @@ from app.schemas.alert import (
     AlertResponse,
     NotificationLogItem,
     AlertListResponse,
+    IncomingAlertItem,
+    IncomingAlertListResponse,
 )
 from app.schemas.risk import SafetyCheckRespondRequest, SafetyCheckRespondResponse
 from app.services.notification_service import notification_service
@@ -28,25 +29,23 @@ settings = get_settings()
 DEFAULT_MOCK_CONTACTS = [
     {
         "id": "mock_contact_1",
+        "recipient_user_id": "mock_recipient_1",
         "name": "Priya Sharma",
-        "phone": "+91 98765 43210",
-        "relationship": "Sister",
+        "email": "priya.mock@himmat.local",
         "fcm_token": "mock_fcm_token_priya_123",
-        "is_primary": True,
     },
     {
         "id": "mock_contact_2",
+        "recipient_user_id": "mock_recipient_2",
         "name": "Ananya Verma",
-        "phone": "+91 98111 22334",
-        "relationship": "Mother",
+        "email": "ananya.mock@himmat.local",
         "fcm_token": "mock_fcm_token_ananya_456",
-        "is_primary": False,
     },
 ]
 
 
 class AlertService:
-    """Handles emergency dispatch, idempotency, duplicate suppression, and escalation."""
+    """Handles emergency push dispatch, persistent in-app notifications, and acknowledgements."""
 
     def create_emergency_alert(
         self,
@@ -54,7 +53,7 @@ class AlertService:
         db: Session,
         authenticated_user: Optional[Any] = None,
     ) -> AlertResponse:
-        """Create emergency alert with strict idempotency and duplicate notification prevention."""
+        """Create emergency alert with idempotency, persistent in-app records, and Appwrite Push."""
         user_id = (
             authenticated_user.id
             if authenticated_user is not None
@@ -80,7 +79,7 @@ class AlertService:
             )
             if existing_by_key:
                 logger.info(
-                    "Idempotency hit: Alert with key '%s' already exists (%s). Suppressing duplicate.",
+                    "Idempotency hit: Alert with key '%s' already exists (%s).",
                     request.idempotency_key,
                     existing_by_key.id,
                 )
@@ -89,8 +88,6 @@ class AlertService:
                 return resp
 
         # 2. Cooldown & Duplicate Alert Prevention
-        # Prevent spamming contacts if an active alert was generated within cooldown window
-        # Manual SOS uses a shorter 10s debounce so deliberate manual clicks aren't blocked by earlier checks
         cooldown_seconds = 10 if request.trigger_source == "MANUAL_SOS" else settings.ALERT_COOLDOWN_SECONDS
         cooldown_cutoff = now - timedelta(seconds=cooldown_seconds)
         recent_alert = (
@@ -98,7 +95,7 @@ class AlertService:
             .filter(
                 AlertEvent.session_id == session_id,
                 AlertEvent.severity == request.severity,
-                AlertEvent.status.in_(["TRIGGERED", "DISPATCHED", "DELIVERED"]),
+                AlertEvent.status.in_(["CREATED", "QUEUED", "SENT", "DISPATCHED", "PARTIAL", "ACKNOWLEDGED"]),
                 AlertEvent.created_at >= cooldown_cutoff,
             )
             .order_by(desc(AlertEvent.created_at))
@@ -116,7 +113,7 @@ class AlertService:
             return resp
 
         # 3. Resolve Real User & Pull Latest GPS Coordinates
-        from app.modules.safety_session.models import EmergencyContact, SafetySession, User
+        from app.modules.safety_session.models import EmergencyContact, SafetySession, User, UserDevice
 
         real_user = authenticated_user
         if not real_user and session_id:
@@ -130,16 +127,10 @@ class AlertService:
                 .first()
             )
 
-        logger.info(
-            "SOS user resolution: resolved_user_id=%s has_real_user=%s",
-            real_user.id if real_user else user_id,
-            bool(real_user),
-        )
-
         effective_user_name = (
             request.user_name
             or (real_user.full_name if real_user and real_user.full_name else None)
-            or "HerShield User"
+            or "Someone you trust"
         )
 
         latitude = request.latitude
@@ -161,12 +152,12 @@ class AlertService:
             else "Location unavailable"
         )
 
-        # 4. Create Alert Record (starts as TRIGGERED; promoted to DISPATCHED only after confirmed delivery)
+        # 4. Create Alert Record (starts as CREATED)
         alert = AlertEvent(
             session_id=session_id,
             user_id=real_user.id if real_user else user_id,
             severity=request.severity,
-            status="TRIGGERED",
+            status="CREATED",
             trigger_source=request.trigger_source,
             idempotency_key=request.idempotency_key,
             risk_score=request.risk_score,
@@ -180,9 +171,9 @@ class AlertService:
         db.commit()
         db.refresh(alert)
 
-        # 5. Collect All Trusted Contacts (EmergencyContact + TrustedContact)
+        # 5. Resolve Trusted Contacts to Himmat User IDs
         contact_targets: List[Dict[str, Any]] = []
-        seen_phones: set[str] = set()
+        seen_recipient_keys: set[str] = set()
         user_ids_to_check = {uid for uid in [real_user.id if real_user else None, user_id] if uid}
         contact_source = "none"
 
@@ -196,17 +187,25 @@ class AlertService:
                 if emergency_contacts:
                     contact_source = "emergency_contacts"
                 for ec in emergency_contacts:
-                    clean_phone = (ec.phone or "").strip()
-                    if clean_phone and clean_phone not in seen_phones:
-                        seen_phones.add(clean_phone)
+                    recipient_uid = ec.contact_user_id
+                    if not recipient_uid and ec.email:
+                        matched = (
+                            db.query(User)
+                            .filter(User.email.ilike(ec.email.strip()))
+                            .first()
+                        )
+                        if matched:
+                            recipient_uid = matched.id
+                    dedupe_key = recipient_uid or ec.id
+                    if dedupe_key not in seen_recipient_keys:
+                        seen_recipient_keys.add(dedupe_key)
                         contact_targets.append(
                             {
                                 "id": ec.id,
+                                "recipient_user_id": recipient_uid,
                                 "name": ec.name,
-                                "phone": clean_phone,
-                                "fcm_token": None,
-                                "push_target_id": None,
-                                "email": None,
+                                "email": ec.email,
+                                "mock_target": None,
                             }
                         )
 
@@ -222,17 +221,16 @@ class AlertService:
                         else "trusted_contacts"
                     )
                 for tc in trusted_contacts:
-                    clean_phone = (tc.phone or "").strip()
-                    if clean_phone and clean_phone not in seen_phones:
-                        seen_phones.add(clean_phone)
+                    dedupe_key = tc.id
+                    if dedupe_key not in seen_recipient_keys:
+                        seen_recipient_keys.add(dedupe_key)
                         contact_targets.append(
                             {
                                 "id": tc.id,
+                                "recipient_user_id": None,
                                 "name": tc.name,
-                                "phone": clean_phone,
-                                "fcm_token": tc.fcm_token,
-                                "push_target_id": getattr(tc, "push_target_id", None),
                                 "email": getattr(tc, "email", None),
+                                "mock_target": getattr(tc, "push_target_id", None) or tc.fcm_token,
                             }
                         )
         except Exception as exc:
@@ -243,24 +241,19 @@ class AlertService:
             )
             raise RuntimeError(f"Failed to retrieve trusted contacts: {exc}") from exc
 
-        # Demo-mode fallback ONLY for the intended demo user when no DB contacts exist,
-        # without inserting or mutating rows in trusted_contacts during alert creation.
+        # Demo-mode fallback ONLY for mock_user_123 when no DB contacts exist
         if not contact_targets and not real_user and user_id == "mock_user_123":
             contact_source = "demo_fallback"
             for item in DEFAULT_MOCK_CONTACTS:
-                clean_phone = (item["phone"] or "").strip()
-                if clean_phone and clean_phone not in seen_phones:
-                    seen_phones.add(clean_phone)
-                    contact_targets.append(
-                        {
-                            "id": item["id"],
-                            "name": item["name"],
-                            "phone": clean_phone,
-                            "fcm_token": item.get("fcm_token"),
-                            "push_target_id": None,
-                            "email": None,
-                        }
-                    )
+                contact_targets.append(
+                    {
+                        "id": item["id"],
+                        "recipient_user_id": item["recipient_user_id"],
+                        "name": item["name"],
+                        "email": item["email"],
+                        "mock_target": item["fcm_token"],
+                    }
+                )
 
         logger.info(
             "SOS contacts retrieved: alert_id=%s source=%s count=%d",
@@ -269,151 +262,112 @@ class AlertService:
             len(contact_targets),
         )
 
-        # 6. Format Concise SMS & Push Messages with User Name, Location, and Google Maps Link
-        alert_data = {
+        # 6. Build Safe Push Payload (no sensitive tokens/phones)
+        push_title = "🚨 Emergency SOS Alert"
+        push_body = (
+            "Someone you trust has triggered an SOS alert. "
+            "Open Himmat immediately to check their location and respond."
+        )
+        push_data = {
             "alert_id": alert.id,
             "session_id": session_id,
+            "type": "SOS_ALERT",
             "severity": request.severity,
-            "latitude": str(latitude) if latitude is not None else "",
-            "longitude": str(longitude) if longitude is not None else "",
-            "maps_link": maps_link or "",
+            "sender_name": effective_user_name,
+            "route": f"/alerts?id={alert.id}",
         }
-        is_manual = request.trigger_source == "MANUAL_SOS"
-        status_phrase = (
-            f"Emergency SOS triggered by {effective_user_name}"
-            if is_manual
-            else f"Distress detected for {effective_user_name}"
-        )
-        maps_part = f" Maps: {maps_link}." if maps_link else ""
-        sms_message = (
-            f"SOS ALERT: {status_phrase}. Current location: {location_str}.{maps_part} "
-            f"Please check on them immediately."
-        )
-        push_title = f"SOS ALERT: {effective_user_name}"
 
-        sms_sent_count = 0
-        sms_failed_count = 0
+        notif_statuses: List[str] = []
 
+        # 7. Create Persistent In-App Notification + Dispatch Appwrite Push Per Recipient
         for contact in contact_targets:
-            # A. Bird SMS to Contact's phone number
-            try:
-                sms_res = notification_service.send_sms(
-                    phone_number=contact["phone"],
-                    message=sms_message,
-                    data=alert_data,
+            recipient_uid = contact.get("recipient_user_id")
+            active_devices = []
+            if recipient_uid:
+                active_devices = (
+                    db.query(UserDevice)
+                    .filter(
+                        UserDevice.user_id == recipient_uid,
+                        UserDevice.is_active.is_(True),
+                    )
+                    .all()
                 )
-                sms_status = sms_res.status if getattr(sms_res, "success", True) else "FAILED"
-                if sms_status != "FAILED":
-                    sms_sent_count += 1
-                else:
-                    sms_failed_count += 1
 
-                sms_log = EmergencyNotificationLog(
-                    alert_id=alert.id,
-                    contact_id=contact["id"],
-                    contact_name=contact["name"],
-                    contact_target=contact["phone"],
-                    channel="BIRD_SMS",
-                    status=sms_status,
-                    provider_message_id=sms_res.provider_message_id,
-                    fcm_message_id=sms_res.provider_message_id,
-                    payload_json=json.dumps(sms_res.payload),
-                    error_message=getattr(sms_res, "error", None),
-                    sent_at=now,
-                )
-                db.add(sms_log)
-            except Exception as exc:
-                sms_failed_count += 1
-                logger.error(
-                    "Failed to send Bird SMS to %s (%s): %s",
-                    contact["name"],
-                    contact["phone"],
-                    exc,
-                )
+            target_ids = [d.appwrite_target_id for d in active_devices if d.appwrite_target_id]
+            primary_device_id = active_devices[0].id if active_devices else None
+
+            if not target_ids and contact.get("mock_target"):
+                target_ids = [contact["mock_target"]]
+
+            if not target_ids:
+                # Persistent in-app alert created even when recipient has 0 push devices
+                notif_statuses.append("CREATED")
                 db.add(
                     EmergencyNotificationLog(
                         alert_id=alert.id,
+                        recipient_user_id=recipient_uid,
+                        device_id=None,
                         contact_id=contact["id"],
                         contact_name=contact["name"],
-                        contact_target=contact["phone"],
-                        channel="BIRD_SMS",
+                        contact_target=recipient_uid or contact["id"],
+                        channel="APPWRITE_PUSH",
+                        status="CREATED",
+                        error_message="No registered push devices for recipient (saved as in-app alert)",
+                        sent_at=now,
+                    )
+                )
+                continue
+
+            try:
+                push_res = notification_service.send_push_to_targets(
+                    target_ids=target_ids,
+                    title=push_title,
+                    body=push_body,
+                    data=push_data,
+                )
+                push_status = push_res.status if getattr(push_res, "success", True) else "FAILED"
+                notif_statuses.append(push_status)
+                db.add(
+                    EmergencyNotificationLog(
+                        alert_id=alert.id,
+                        recipient_user_id=recipient_uid,
+                        device_id=primary_device_id,
+                        contact_id=contact["id"],
+                        contact_name=contact["name"],
+                        contact_target=target_ids[0],
+                        channel="APPWRITE_PUSH",
+                        status=push_status,
+                        provider_message_id=push_res.provider_message_id,
+                        fcm_message_id=push_res.provider_message_id,
+                        payload_json=json.dumps(push_res.payload) if push_res.payload else None,
+                        error_message=getattr(push_res, "error", None),
+                        sent_at=now,
+                    )
+                )
+            except Exception as exc:
+                notif_statuses.append("FAILED")
+                logger.error("Failed Appwrite Push for contact=%s: %s", contact["id"], exc)
+                db.add(
+                    EmergencyNotificationLog(
+                        alert_id=alert.id,
+                        recipient_user_id=recipient_uid,
+                        device_id=primary_device_id,
+                        contact_id=contact["id"],
+                        contact_name=contact["name"],
+                        contact_target=target_ids[0],
+                        channel="APPWRITE_PUSH",
                         status="FAILED",
-                        payload_json=json.dumps({"error": str(exc)}),
                         error_message=str(exc),
                         sent_at=now,
                     )
                 )
 
-            # B. Appwrite Web Push to contact target (if configured or mock)
-            push_target = (
-                contact["push_target_id"]
-                or contact["fcm_token"]
-                or f"mock_target_{contact['id']}"
-            )
-            try:
-                push_res = notification_service.send_push(
-                    target_token=push_target,
-                    title=push_title,
-                    body=sms_message,
-                    data=alert_data,
-                )
-                push_log = EmergencyNotificationLog(
-                    alert_id=alert.id,
-                    contact_id=contact["id"],
-                    contact_name=contact["name"],
-                    contact_target=push_target,
-                    channel="APPWRITE_PUSH",
-                    status=push_res.status,
-                    provider_message_id=push_res.provider_message_id,
-                    fcm_message_id=push_res.provider_message_id,
-                    payload_json=json.dumps(push_res.payload),
-                    sent_at=now,
-                )
-                db.add(push_log)
-            except Exception as exc:
-                logger.error("Failed to send Appwrite Push to %s: %s", contact["name"], exc)
-
-            # C. Optional Bird Email (if contact has email address)
-            if contact["email"] and notification_service.email_provider.is_configured:
-                try:
-                    email_res = notification_service.send_email(
-                        email_address=contact["email"],
-                        subject=push_title,
-                        body=sms_message,
-                        data=alert_data,
-                    )
-                    email_log = EmergencyNotificationLog(
-                        alert_id=alert.id,
-                        contact_id=contact["id"],
-                        contact_name=contact["name"],
-                        contact_target=contact["email"],
-                        channel="BIRD_EMAIL",
-                        status=email_res.status,
-                        provider_message_id=email_res.provider_message_id,
-                        fcm_message_id=email_res.provider_message_id,
-                        payload_json=json.dumps(email_res.payload),
-                        sent_at=now,
-                    )
-                    db.add(email_log)
-                except Exception as exc:
-                    logger.error("Failed to send Bird Email to %s: %s", contact["email"], exc)
-
-        # Promote alert status ONLY when actual SMS delivery is confirmed
-        if sms_sent_count > 0 and sms_failed_count > 0:
-            alert.status = "PARTIAL"
-        elif sms_sent_count > 0:
-            alert.status = "DISPATCHED"
-        elif len(contact_targets) == 0:
-            alert.status = "NO_CONTACTS"
-        else:
-            alert.status = "FAILED"
-
+        alert.status = self._compute_alert_status(len(contact_targets), notif_statuses)
         logger.info(
-            "SOS alert completed: alert_id=%s final_status=%s sms_sent=%d sms_failed=%d total_contacts=%d",
+            "SOS alert completed: alert_id=%s final_status=%s statuses=%s total_contacts=%d",
             alert.id,
             alert.status,
-            sms_sent_count,
-            sms_failed_count,
+            notif_statuses,
             len(contact_targets),
         )
 
@@ -425,6 +379,231 @@ class AlertService:
             user_name=effective_user_name,
             maps_link=maps_link,
         )
+
+    def _compute_alert_status(self, total_contacts: int, notif_statuses: List[str]) -> str:
+        """Derive AlertEvent.status strictly from per-recipient notification states."""
+        if not notif_statuses:
+            return "NO_CONTACTS" if total_contacts == 0 else "CREATED"
+
+        if any(s == "ACKNOWLEDGED" for s in notif_statuses):
+            return "ACKNOWLEDGED"
+        if any(s == "OPENED" for s in notif_statuses):
+            return "OPENED"
+
+        sent = [s for s in notif_statuses if s == "SENT"]
+        queued = [s for s in notif_statuses if s == "QUEUED"]
+        created_only = [s for s in notif_statuses if s == "CREATED"]
+        failed = [s for s in notif_statuses if s == "FAILED"]
+
+        if len(sent) == len(notif_statuses):
+            return "SENT"
+        if len(queued) > 0 and len(failed) == 0 and len(sent) == 0:
+            return "QUEUED"
+        if (len(sent) > 0 or len(queued) > 0) and (len(failed) > 0 or len(created_only) > 0):
+            return "PARTIAL"
+        if len(sent) > 0 and len(queued) > 0:
+            return "SENT"
+        if len(created_only) == len(notif_statuses):
+            return "CREATED"
+        if len(created_only) > 0 and len(failed) > 0:
+            return "PARTIAL"
+        return "FAILED"
+
+    def refresh_alert_delivery_statuses(self, alert: AlertEvent, db: Session) -> None:
+        """Poll Appwrite Messaging for any QUEUED push logs and sync downstream results."""
+        if alert.status == "RESOLVED":
+            return
+        push_logs = [n for n in (alert.notifications or []) if n.channel == "APPWRITE_PUSH"]
+        if not push_logs:
+            return
+
+        changed = False
+        for log in push_logs:
+            if log.status == "QUEUED" and log.provider_message_id:
+                remote = notification_service.push_provider.fetch_message_status(log.provider_message_id)
+                if remote and (remote["status"] != log.status or remote.get("error") != log.error_message):
+                    log.status = remote["status"]
+                    if remote.get("error"):
+                        log.error_message = remote["error"]
+                    changed = True
+
+        if changed:
+            alert.status = self._compute_alert_status(
+                len(push_logs), [n.status for n in push_logs]
+            )
+            db.commit()
+            db.refresh(alert)
+
+    def apply_push_delivery_webhook(
+        self,
+        provider_message_id: str,
+        status: str,
+        error_message: Optional[str],
+        db: Session,
+    ) -> Optional[AlertResponse]:
+        """Handle downstream Appwrite push delivery status callbacks."""
+        logs = (
+            db.query(EmergencyNotificationLog)
+            .filter(EmergencyNotificationLog.provider_message_id == provider_message_id)
+            .all()
+        )
+        if not logs:
+            return None
+
+        normalized = status.strip().upper()
+        for log in logs:
+            if log.status not in ("OPENED", "ACKNOWLEDGED") and normalized in ("SENT", "QUEUED", "FAILED"):
+                log.status = normalized
+            if error_message:
+                log.error_message = error_message
+
+        alert = db.query(AlertEvent).filter(AlertEvent.id == logs[0].alert_id).first()
+        if alert and alert.status != "RESOLVED":
+            push_logs = [n for n in (alert.notifications or []) if n.channel == "APPWRITE_PUSH"]
+            alert.status = self._compute_alert_status(
+                len(push_logs), [n.status for n in push_logs]
+            )
+        db.commit()
+        if alert:
+            db.refresh(alert)
+            return self._format_alert_response(alert)
+        return None
+
+    def get_incoming_alerts(self, recipient_user_id: str, db: Session, limit: int = 50) -> IncomingAlertListResponse:
+        """Fetch all persistent emergency alerts intended for the authenticated recipient."""
+        from app.modules.safety_session.models import User
+
+        rows = (
+            db.query(EmergencyNotificationLog, AlertEvent)
+            .join(AlertEvent, EmergencyNotificationLog.alert_id == AlertEvent.id)
+            .filter(EmergencyNotificationLog.recipient_user_id == recipient_user_id)
+            .order_by(desc(AlertEvent.created_at))
+            .limit(limit)
+            .all()
+        )
+
+        sender_ids = {alert.user_id for _, alert in rows if alert.user_id}
+        sender_names: Dict[str, str] = {}
+        if sender_ids:
+            for u in db.query(User).filter(User.id.in_(list(sender_ids))).all():
+                sender_names[u.id] = u.full_name or u.email
+
+        items: List[IncomingAlertItem] = []
+        for notif, alert in rows:
+            maps_link = (
+                f"https://maps.google.com/?q={alert.latitude},{alert.longitude}"
+                if (alert.latitude is not None and alert.longitude is not None)
+                else None
+            )
+            items.append(
+                IncomingAlertItem(
+                    alert_id=alert.id,
+                    notification_id=notif.id,
+                    sender_user_id=alert.user_id,
+                    sender_name=sender_names.get(alert.user_id or "", "Trusted Contact"),
+                    severity=alert.severity,
+                    trigger_source=alert.trigger_source,
+                    alert_status=alert.status,
+                    notification_status=notif.status,
+                    latitude=alert.latitude,
+                    longitude=alert.longitude,
+                    address=alert.address,
+                    maps_link=maps_link,
+                    created_at=alert.created_at.isoformat() if alert.created_at else None,
+                    opened_at=notif.opened_at.isoformat() if notif.opened_at else None,
+                    acknowledged_at=notif.acknowledged_at.isoformat() if notif.acknowledged_at else None,
+                )
+            )
+        return IncomingAlertListResponse(total=len(items), alerts=items)
+
+    def get_alert_for_user(
+        self, alert_id: str, user_id: str, firebase_uid: Optional[str], db: Session
+    ) -> Optional[AlertResponse]:
+        """Return alert details ONLY if user is the sender or an intended recipient."""
+        from app.modules.safety_session.models import User
+
+        alert = db.query(AlertEvent).filter(AlertEvent.id == alert_id).first()
+        if not alert:
+            return None
+
+        is_sender = alert.user_id in {uid for uid in (user_id, firebase_uid) if uid}
+        is_recipient = any(
+            n.recipient_user_id == user_id for n in (alert.notifications or [])
+        )
+        if not is_sender and not is_recipient:
+            return None
+
+        if alert.status == "QUEUED":
+            self.refresh_alert_delivery_statuses(alert, db)
+
+        sender_name = None
+        if alert.user_id:
+            sender = db.query(User).filter(User.id == alert.user_id).first()
+            if sender:
+                sender_name = sender.full_name
+        return self._format_alert_response(alert, user_name=sender_name)
+
+    def mark_notification_opened(self, alert_id: str, recipient_user_id: str, db: Session) -> Optional[AlertResponse]:
+        """Mark a recipient's notification as OPENED when they open the SOS screen."""
+        notif = (
+            db.query(EmergencyNotificationLog)
+            .filter(
+                EmergencyNotificationLog.alert_id == alert_id,
+                EmergencyNotificationLog.recipient_user_id == recipient_user_id,
+            )
+            .first()
+        )
+        if not notif:
+            return None
+
+        now = datetime.now(timezone.utc)
+        if notif.opened_at is None:
+            notif.opened_at = now
+        if notif.status not in ("OPENED", "ACKNOWLEDGED"):
+            notif.status = "OPENED"
+
+        alert = db.query(AlertEvent).filter(AlertEvent.id == alert_id).first()
+        if alert and alert.status != "RESOLVED":
+            push_logs = [n for n in (alert.notifications or []) if n.channel == "APPWRITE_PUSH"]
+            alert.status = self._compute_alert_status(
+                len(push_logs), [n.status for n in push_logs]
+            )
+        db.commit()
+        if alert:
+            db.refresh(alert)
+            return self._format_alert_response(alert)
+        return None
+
+    def acknowledge_alert(self, alert_id: str, recipient_user_id: str, db: Session) -> Optional[AlertResponse]:
+        """Record recipient's 'I'm responding' acknowledgement on the emergency alert."""
+        notif = (
+            db.query(EmergencyNotificationLog)
+            .filter(
+                EmergencyNotificationLog.alert_id == alert_id,
+                EmergencyNotificationLog.recipient_user_id == recipient_user_id,
+            )
+            .first()
+        )
+        if not notif:
+            return None
+
+        now = datetime.now(timezone.utc)
+        if notif.opened_at is None:
+            notif.opened_at = now
+        notif.acknowledged_at = now
+        notif.status = "ACKNOWLEDGED"
+
+        alert = db.query(AlertEvent).filter(AlertEvent.id == alert_id).first()
+        if alert and alert.status != "RESOLVED":
+            push_logs = [n for n in (alert.notifications or []) if n.channel == "APPWRITE_PUSH"]
+            alert.status = self._compute_alert_status(
+                len(push_logs), [n.status for n in push_logs]
+            )
+        db.commit()
+        if alert:
+            db.refresh(alert)
+            return self._format_alert_response(alert)
+        return None
 
     def get_alerts(
         self,
@@ -440,8 +619,6 @@ class AlertService:
         limit: int = 50,
     ) -> AlertListResponse:
         """Fetch alert history with rich filtering by user, session, status, severity, trigger source, and date range."""
-        from sqlalchemy import or_
-
         query = db.query(AlertEvent).order_by(desc(AlertEvent.created_at))
         if user_ids is not None or session_ids is not None:
             ownership_clauses = []
@@ -468,6 +645,10 @@ class AlertService:
             query = query.filter(AlertEvent.created_at <= end_date)
 
         alerts = query.limit(limit).all()
+        for a in alerts:
+            if a.status in ("QUEUED", "PARTIAL"):
+                self.refresh_alert_delivery_statuses(a, db)
+
         return AlertListResponse(
             total=len(alerts),
             alerts=[self._format_alert_response(a) for a in alerts],
@@ -476,7 +657,7 @@ class AlertService:
     def resolve_alert(
         self, alert_id: str, notes: str, db: Session
     ) -> Optional[AlertResponse]:
-        """Resolve active alert with safety PIN or confirmation."""
+        """Resolve active alert and notify contacts."""
         alert = db.query(AlertEvent).filter(AlertEvent.id == alert_id).first()
         if not alert:
             return None
@@ -488,13 +669,17 @@ class AlertService:
         db.commit()
         db.refresh(alert)
 
-        # Notify contacts of cancellation/resolution
-        for notif in alert.notifications:
-            notification_service.send_push(
-                target_token=notif.contact_target or f"mock_target_{notif.contact_id}",
+        target_ids = [
+            notif.contact_target
+            for notif in (alert.notifications or [])
+            if notif.contact_target and not notif.contact_target.startswith("mock_")
+        ]
+        if target_ids:
+            notification_service.send_push_to_targets(
+                target_ids=target_ids,
                 title="Himmat Update: Alert Resolved",
-                body=f"Safety confirmed by user. Emergency alert {alert.id} has been marked safe.",
-                data={"alert_id": alert.id, "status": "RESOLVED"},
+                body="Your trusted contact has marked the emergency alert as safe.",
+                data={"alert_id": alert.id, "status": "RESOLVED", "route": f"/alerts?id={alert.id}"},
             )
 
         return self._format_alert_response(alert)
@@ -502,31 +687,23 @@ class AlertService:
     def handle_safety_check_response(
         self, request: SafetyCheckRespondRequest, db: Session
     ) -> SafetyCheckRespondResponse:
-        """Handle user response to a discreet safety check prompt.
-
-        Follows graduated escalation policy:
-        - SAFE: Clears any active alert and resets risk engine temporal window.
-        - DURESS: Triggers immediate silent CRITICAL emergency alert without alerting potential aggressor.
-        - TIMEOUT: Invokes non-response policy: non-response alone is NOT proof of danger.
-        """
+        """Handle user response to a safety check prompt."""
         session_id = request.session_id
 
         if request.response.upper() == "SAFE":
-            # User confirmed they are safe
             risk_engine.clear_session(session_id)
-            # Resolve any pending alerts for this session
             active_alerts = (
                 db.query(AlertEvent)
                 .filter(
                     AlertEvent.session_id == session_id,
-                    AlertEvent.status.in_(["TRIGGERED", "DISPATCHED"]),
+                    AlertEvent.status.in_(["CREATED", "QUEUED", "SENT", "DISPATCHED"]),
                 )
                 .all()
             )
             for a in active_alerts:
                 a.status = "RESOLVED"
                 a.resolved_at = datetime.now(timezone.utc)
-                a.notes = (a.notes or "") + " | Confirmed SAFE by user via discreet check"
+                a.notes = (a.notes or "") + " | Confirmed SAFE by user"
             db.commit()
 
             return SafetyCheckRespondResponse(
@@ -538,30 +715,27 @@ class AlertService:
             )
 
         elif request.response.upper() == "DURESS":
-            # Silent duress trigger (e.g. forced to type or duress button)
             logger.warning("Duress code triggered for session %s!", session_id)
             alert_resp = self.create_emergency_alert(
                 AlertCreateRequest(
                     session_id=session_id,
                     severity="CRITICAL",
                     trigger_source="DURESS_TRIGGER",
-                    notes="Discreet duress code activated by user during safety check",
-                    idempotency_key=f"duress_{session_id}_{int(datetime.now(timezone.utc).timestamp())}",
+                    notes="Silent duress PIN entered by user during safety check.",
+                    idempotency_key=f"duress_{session_id}",
                 ),
                 db=db,
             )
             return SafetyCheckRespondResponse(
                 session_id=session_id,
-                status="ESCALATED",
+                status="DURESS_DISPATCHED",
                 action_taken="EMERGENCY_DISPATCHED",
-                message="Emergency protocol initiated.",
+                message="Discreet check recorded.",
                 escalated_to_alert=True,
                 alert_id=alert_resp.alert_id,
             )
 
         else:
-            # TIMEOUT / NON-RESPONSE
-            # Requirement: Non-response alone must not be treated as proof of danger!
             policy_result = risk_engine.register_missed_safety_check(session_id)
             return SafetyCheckRespondResponse(
                 session_id=session_id,
@@ -577,7 +751,7 @@ class AlertService:
         user_name: Optional[str] = None,
         maps_link: Optional[str] = None,
     ) -> AlertResponse:
-        """Format AlertEvent ORM into AlertResponse matching contracts/alert.schema.json."""
+        """Format AlertEvent ORM into AlertResponse."""
         notifs = []
         if alert.notifications:
             for n in alert.notifications:
@@ -585,6 +759,8 @@ class AlertService:
                 notifs.append(
                     NotificationLogItem(
                         id=n.id,
+                        recipient_user_id=getattr(n, "recipient_user_id", None),
+                        device_id=getattr(n, "device_id", None),
                         contact_id=n.contact_id,
                         contact_name=n.contact_name,
                         contact_target=n.contact_target,
@@ -592,7 +768,14 @@ class AlertService:
                         status=n.status,
                         provider_message_id=msg_id,
                         fcm_message_id=msg_id,
+                        error_message=getattr(n, "error_message", None),
                         sent_at=n.sent_at.isoformat() if n.sent_at else None,
+                        opened_at=n.opened_at.isoformat() if getattr(n, "opened_at", None) else None,
+                        acknowledged_at=(
+                            n.acknowledged_at.isoformat()
+                            if getattr(n, "acknowledged_at", None)
+                            else None
+                        ),
                     )
                 )
 

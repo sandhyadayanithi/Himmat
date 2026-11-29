@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
-import { AlertTriangle, CheckCircle2, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, BellRing, CheckCircle2, ExternalLink, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import {
   HIMMAT_SAFETY_STATE_EVENT,
@@ -33,7 +34,10 @@ import {
 } from '@/lib/auth-storage';
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient, type ApiContact } from '@/lib/api-client';
-import { pushNotificationService } from '@/lib/push-notification-service';
+import {
+  HIMMAT_INCOMING_PUSH_EVENT,
+  pushNotificationService,
+} from '@/lib/push-notification-service';
 import {
   clearPersistedSession,
   loadCachedStats,
@@ -53,6 +57,7 @@ import type {
   DashboardStat,
   EmergencyAlertItem,
   EmergencyContact,
+  IncomingAlertItem,
   LocationTelemetry,
   PermissionStatusState,
   RiskEvaluationResult,
@@ -74,7 +79,7 @@ function mapApiContact(c: ApiContact, index: number): EmergencyContact {
     phone: c.phone,
     initials,
     avatarTone: c.is_primary ? 'primary' : tones[index % tones.length],
-    notificationStatus: 'DELIVERED',
+    notificationStatus: 'CREATED',
     fcmToken: `fcm_token_${c.id}`,
   };
 }
@@ -165,6 +170,7 @@ export default function DashboardPage() {
   const ALERT_CARD_TTL_MS = 120_000;
   const ALERT_BANNER_STORAGE_KEY = 'hershield_active_alert_banner';
   const [activeAlert, setActiveAlert] = useState<EmergencyAlertItem | null>(null);
+  const [incomingAlerts, setIncomingAlerts] = useState<IncomingAlertItem[]>([]);
   const [alertExpiresAt, setAlertExpiresAt] = useState<number | null>(null);
   const [alertRemainingSeconds, setAlertRemainingSeconds] = useState<number | null>(null);
   const [topNotification, setTopNotification] = useState<{
@@ -194,6 +200,52 @@ export default function DashboardPage() {
     const interval = setInterval(updateRemaining, 1000);
     return () => clearInterval(interval);
   }, [activeAlert, alertExpiresAt]);
+
+  // Poll backend for push notification updates (QUEUED -> SENT/FAILED, OPENED, ACKNOWLEDGED)
+  useEffect(() => {
+    if (!activeAlert || activeAlert.status === 'RESOLVED') return;
+    const hasPendingPush = (activeAlert.notifications || []).some(
+      (n) => n.channel === 'APPWRITE_PUSH' && n.status === 'QUEUED'
+    );
+    if (!hasPendingPush) return;
+
+    let attempts = 0;
+    const pollTimer = setInterval(async () => {
+      attempts += 1;
+      if (attempts > 6) {
+        clearInterval(pollTimer);
+        return;
+      }
+      try {
+        const res = await apiClient.listMyAlerts(5);
+        const updated = (res.alerts || []).find((a) => a.alert_id === activeAlert.alert_id);
+        if (!updated) return;
+
+        const updatedPush = (updated.notifications || []).filter((n) => n.channel === 'APPWRITE_PUSH');
+        const stillQueued = updatedPush.some((n) => n.status === 'QUEUED');
+        if (!stillQueued || updated.status !== activeAlert.status) {
+          setActiveAlert(updated);
+          if (!stillQueued) clearInterval(pollTimer);
+        }
+      } catch {
+        // Ignore transient polling failures
+      }
+    }, 4000);
+
+    return () => clearInterval(pollTimer);
+  }, [activeAlert]);
+
+  // Refresh incoming emergency alerts when a foreground push arrives
+  useEffect(() => {
+    const onIncomingPush = () => {
+      void apiClient
+        .listIncomingAlerts(20)
+        .then((res) => setIncomingAlerts(res.alerts || []))
+        .catch(() => undefined);
+    };
+    window.addEventListener(HIMMAT_INCOMING_PUSH_EVENT, onIncomingPush);
+    return () => window.removeEventListener(HIMMAT_INCOMING_PUSH_EVENT, onIncomingPush);
+  }, []);
 
   useEffect(() => {
     if (!topNotification) return;
@@ -314,12 +366,23 @@ export default function DashboardPage() {
       saveMockSession(profile);
 
       try {
-        const [me, apiContacts, apiSessions, myAlertsRes] = await Promise.all([
+        const [me, apiContacts, apiSessions, myAlertsRes, incomingRes] = await Promise.all([
           apiClient.getMe(),
           apiClient.listContacts(),
           apiClient.listSessions(),
           apiClient.listMyAlerts(5).catch(() => ({ total: 0, alerts: [] })),
+          apiClient.listIncomingAlerts(20).catch(() => ({ total: 0, alerts: [] })),
         ]);
+
+        setIncomingAlerts(incomingRes.alerts || []);
+
+        // Register push device automatically if permission is already granted
+        void pushNotificationService.getPermissionState().then((perm) => {
+          if (perm === 'granted') {
+            setNotificationPermission('granted');
+            void pushNotificationService.registerSubscription(me.id);
+          }
+        });
 
         // Restore unresolved alert card only if its 2-minute visibility window is still active
         const latestAlert = (myAlertsRes.alerts || []).find((a) => a.status !== 'RESOLVED');
@@ -1028,34 +1091,51 @@ export default function DashboardPage() {
       setActiveAlert(resolvedAlert);
       setAlertExpiresAt(expiresAt);
 
-      const smsNotifications = (alert.notifications || []).filter(
-        (n) => n.channel === 'BIRD_SMS'
+      const pushNotifications = (alert.notifications || []).filter(
+        (n) => n.channel === 'APPWRITE_PUSH'
       );
-      const smsSucceeded = smsNotifications.filter(
-        (n) => n.status !== 'FAILED'
+      const pushSent = pushNotifications.filter(
+        (n) => n.status === 'SENT' || n.status === 'OPENED' || n.status === 'ACKNOWLEDGED'
       ).length;
-      const smsTotal = smsNotifications.length;
-      const smsFailed = smsTotal - smsSucceeded;
+      const pushQueued = pushNotifications.filter((n) => n.status === 'QUEUED').length;
+      const inAppOnly = pushNotifications.filter((n) => n.status === 'CREATED').length;
+      const pushFailed = pushNotifications.filter((n) => n.status === 'FAILED').length;
+      const pushTotal = pushNotifications.length;
       const isManual = triggerSource === 'MANUAL_SOS';
+      const firstError = pushNotifications.find((n) => n.error_message)?.error_message;
 
-      if (smsTotal === 0 || alert.status === 'NO_CONTACTS') {
+      if (pushTotal === 0 || alert.status === 'NO_CONTACTS') {
         setTopNotification({
           tone: 'warning',
           message: locationAvailable
-            ? 'Location fetched successfully, but no trusted contacts were found. Alert could not be sent.'
-            : 'Location could not be fetched, and no trusted contacts were found. Alert could not be sent.',
+            ? 'Location fetched successfully, but no trusted contacts were found. Alert saved in your history.'
+            : 'Location could not be fetched, and no trusted contacts were found.',
         });
-      } else if (smsSucceeded === 0 || alert.status === 'FAILED') {
+      } else if (pushSent === 0 && pushQueued === 0 && inAppOnly === 0 && (pushFailed > 0 || alert.status === 'FAILED')) {
         setTopNotification({
           tone: 'error',
-          message: locationAvailable
-            ? 'SOS alert created, but message delivery failed. Please check your trusted contacts.'
-            : 'Location could not be fetched. SOS alert created, but message delivery failed. Please check your trusted contacts.',
+          message: firstError
+            ? `SOS alert saved in-app, but push delivery failed: ${firstError}`
+            : 'SOS alert saved in-app, but push delivery failed.',
         });
-      } else if (smsFailed > 0) {
+      } else if (pushSent === 0 && pushQueued > 0) {
         setTopNotification({
           tone: 'warning',
-          message: `SOS alert sent to ${smsSucceeded} of ${smsTotal} trusted contacts.${
+          message: locationAvailable
+            ? `Location fetched successfully. Emergency push queued for ${pushQueued} trusted ${pushQueued === 1 ? 'contact' : 'contacts'} — awaiting delivery.`
+            : `Location could not be fetched. Emergency push queued for ${pushQueued} trusted ${pushQueued === 1 ? 'contact' : 'contacts'}.`,
+        });
+      } else if (pushSent === 0 && inAppOnly > 0) {
+        setTopNotification({
+          tone: 'warning',
+          message: locationAvailable
+            ? `Location fetched successfully. In-app SOS alert created for ${inAppOnly} trusted ${inAppOnly === 1 ? 'contact' : 'contacts'} (no registered push devices).`
+            : `Location could not be fetched. In-app SOS alert created for ${inAppOnly} trusted ${inAppOnly === 1 ? 'contact' : 'contacts'}.`,
+        });
+      } else if (pushFailed > 0 || inAppOnly > 0 || pushQueued > 0) {
+        setTopNotification({
+          tone: 'warning',
+          message: `SOS push sent to ${pushSent} of ${pushTotal} trusted contacts.${
             !locationAvailable ? ' (Location could not be fetched.)' : ''
           }`,
         });
@@ -1063,15 +1143,15 @@ export default function DashboardPage() {
         setTopNotification({
           tone: 'success',
           message: isManual
-            ? 'Location fetched successfully. SOS alert sent to your trusted contacts.'
-            : 'Distress detected. Location fetched successfully. SOS alert sent to your trusted contacts.',
+            ? 'Location fetched successfully. Emergency push alert sent to your trusted contacts.'
+            : 'Distress detected. Location fetched successfully and emergency push alert sent to your trusted contacts.',
         });
       } else {
         setTopNotification({
           tone: 'warning',
           message: `Location could not be fetched${
             locationErrorReason ? ` (${locationErrorReason})` : ''
-          }, but SOS alert was sent to your trusted contacts without GPS coordinates.`,
+          }, but emergency push alert was sent to your trusted contacts.`,
         });
       }
 
@@ -1122,13 +1202,14 @@ export default function DashboardPage() {
     setContacts((prev) =>
       prev.map((c) =>
         c.id === contactId
-          ? { ...c, notificationStatus: 'DELIVERED', lastPingAt: new Date().toISOString() }
+          ? { ...c, notificationStatus: 'SENT', lastPingAt: new Date().toISOString() }
           : c
       )
     );
   };
 
   const handleLogout = async () => {
+    await pushNotificationService.unsubscribe();
     const auth = getFirebaseAuth();
     if (auth) {
       await signOut(auth).catch(() => undefined);
@@ -1260,6 +1341,80 @@ export default function DashboardPage() {
 
       {/* Main Dashboard Content */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-md sm:py-gutter-lg flex flex-col gap-gutter-lg pb-24">
+        {/* Persistent In-App Incoming Emergency Alerts (from trusted contacts) */}
+        {incomingAlerts.filter((a) => a.alert_status !== 'RESOLVED').length > 0 && (
+          <section aria-label="Incoming emergency alerts" className="flex flex-col gap-3">
+            {incomingAlerts
+              .filter((a) => a.alert_status !== 'RESOLVED')
+              .slice(0, 3)
+              .map((inc) => (
+                <div
+                  key={inc.notification_id}
+                  className="rounded-xl border-2 border-[#1E1E1E] bg-danger-tint shadow-editorial px-gutter-md py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="w-9 h-9 rounded-lg bg-sos-coral border-2 border-[#1E1E1E] text-white flex items-center justify-center shrink-0 animate-pulse">
+                      <BellRing className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                    <div className="flex flex-col gap-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-serif font-bold text-base sm:text-lg text-on-danger">
+                          SOS Alert from {inc.sender_name}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-white border border-[#1E1E1E] font-mono text-[11px] font-bold">
+                          {inc.severity}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-pastel-butter border border-[#1E1E1E] font-mono text-[11px] font-bold">
+                          {inc.notification_status}
+                        </span>
+                      </div>
+                      <p className="font-body text-xs text-light-on-surface-variant">
+                        {inc.created_at
+                          ? new Date(inc.created_at).toLocaleString('en-IN')
+                          : 'Just now'}
+                        {inc.address && inc.address !== 'Location unavailable'
+                          ? ` · ${inc.address}`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/alerts?id=${encodeURIComponent(inc.alert_id)}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border-2 border-[#1E1E1E] font-body text-xs font-bold text-[#1E1E1E] hover:bg-pastel-butter"
+                    >
+                      <span>View Emergency</span>
+                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                    </Link>
+                    {inc.notification_status !== 'ACKNOWLEDGED' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await apiClient.acknowledgeAlert(inc.alert_id);
+                            setIncomingAlerts((prev) =>
+                              prev.map((x) =>
+                                x.alert_id === inc.alert_id
+                                  ? { ...x, notification_status: 'ACKNOWLEDGED' }
+                                  : x
+                              )
+                            );
+                          } catch {
+                            // Ignore transient error
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pineapple-yellow border-2 border-[#1E1E1E] font-body text-xs font-bold text-[#1E1E1E] hover:opacity-90 cursor-pointer"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>I&apos;m responding</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+          </section>
+        )}
+
         {/* 1. Header & Welcome section */}
         <WelcomeSection />
 

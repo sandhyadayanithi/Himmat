@@ -88,12 +88,7 @@ class Settings(BaseSettings):
     appwrite_push_provider_id: str = "YOUR_APPWRITE_PUSH_PROVIDER_ID_HERE"
     appwrite_messaging_id: str = "YOUR_APPWRITE_MESSAGING_ID_HERE"
 
-    # Bird SMS through Appwrite Messaging
-    appwrite_bird_sms_provider_id: str = "YOUR_APPWRITE_BIRD_SMS_PROVIDER_ID_HERE"
-    bird_api_key: Optional[str] = None
-    bird_sms_originator: str = "Himmat"
-
-    # Optional Bird Email through Appwrite Messaging
+    # Optional Email through Appwrite Messaging
     appwrite_bird_email_provider_id: Optional[str] = None
 
     # OpenStreetMap (OSM) & Tile Configuration
@@ -118,10 +113,6 @@ class Settings(BaseSettings):
         return self.appwrite_push_provider_id
 
     @property
-    def APPWRITE_BIRD_SMS_PROVIDER_ID(self) -> str:
-        return self.appwrite_bird_sms_provider_id
-
-    @property
     def APPWRITE_BIRD_EMAIL_PROVIDER_ID(self) -> Optional[str]:
         return self.appwrite_bird_email_provider_id
 
@@ -137,13 +128,14 @@ class Settings(BaseSettings):
         )
 
     @property
-    def is_bird_sms_configured(self) -> bool:
-        """Check if Bird SMS provider has valid credentials."""
+    def is_appwrite_push_configured(self) -> bool:
+        """Check if Appwrite Push Notifications provider is configured."""
         return (
             self.is_appwrite_configured
-            and bool(self.appwrite_bird_sms_provider_id)
-            and self.appwrite_bird_sms_provider_id != "YOUR_APPWRITE_BIRD_SMS_PROVIDER_ID_HERE"
-        ) or (bool(self.bird_api_key) and self.bird_api_key != "YOUR_BIRD_API_KEY_HERE")
+            and bool(self.appwrite_push_provider_id)
+            and self.appwrite_push_provider_id != "YOUR_APPWRITE_PUSH_PROVIDER_ID_HERE"
+            and "PLACEHOLDER" not in self.appwrite_push_provider_id
+        )
 
     @property
     def is_bird_email_configured(self) -> bool:

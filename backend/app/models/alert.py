@@ -56,22 +56,26 @@ class AlertEvent(Base):
 
 
 class EmergencyNotificationLog(Base):
-    """Notification dispatch log per contact/channel (e.g. Appwrite push, Bird SMS, Bird Email)."""
+    """Persistent per-recipient emergency notification and acknowledgement log."""
 
     __tablename__ = "emergency_notification_logs"
 
     id = Column(String(36), primary_key=True, default=lambda: f"notif_{uuid.uuid4().hex[:12]}")
     alert_id = Column(String(36), ForeignKey("alert_events.id", ondelete="CASCADE"), nullable=False)
+    recipient_user_id = Column(String(36), index=True, nullable=True)
+    device_id = Column(String(36), nullable=True)
     contact_id = Column(String(64), nullable=False)
     contact_name = Column(String(128), nullable=False)
-    contact_target = Column(String(255), nullable=False)  # Phone number, push target ID, or email
-    channel = Column(String(32), default="APPWRITE_PUSH", nullable=False)  # APPWRITE_PUSH, BIRD_SMS, BIRD_EMAIL
-    status = Column(String(16), default="PENDING", nullable=False)  # PENDING, SENT, DELIVERED, FAILED, MOCK_SENT
+    contact_target = Column(String(255), nullable=False)  # Appwrite target ID or user ID
+    channel = Column(String(32), default="APPWRITE_PUSH", nullable=False)
+    status = Column(String(16), default="CREATED", nullable=False)  # CREATED, QUEUED, SENT, FAILED, OPENED, ACKNOWLEDGED
     provider_message_id = Column(String(128), nullable=True)
     fcm_message_id = Column(String(128), nullable=True)
     payload_json = Column(Text, nullable=True)
     error_message = Column(Text, nullable=True)
     sent_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    opened_at = Column(DateTime, nullable=True)
+    acknowledged_at = Column(DateTime, nullable=True)
 
     alert = relationship("AlertEvent", back_populates="notifications")
 
@@ -87,6 +91,8 @@ class EmergencyNotificationLog(Base):
         return {
             "id": self.id,
             "alert_id": self.alert_id,
+            "recipient_user_id": self.recipient_user_id,
+            "device_id": self.device_id,
             "contact_id": self.contact_id,
             "contact_name": self.contact_name,
             "contact_target": self.contact_target,
@@ -97,4 +103,6 @@ class EmergencyNotificationLog(Base):
             "payload": payload,
             "error_message": self.error_message,
             "sent_at": self.sent_at.isoformat() if self.sent_at else None,
+            "opened_at": self.opened_at.isoformat() if self.opened_at else None,
+            "acknowledged_at": self.acknowledged_at.isoformat() if self.acknowledged_at else None,
         }
