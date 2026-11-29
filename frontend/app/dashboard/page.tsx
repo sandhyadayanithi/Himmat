@@ -46,6 +46,7 @@ import {
   saveCachedStats,
   savePersistedSession,
 } from '@/lib/session-db';
+import { formatLocalTime } from '@/lib/time';
 import {
   haversineDistanceMeters,
   isValidCoordinates,
@@ -1412,10 +1413,7 @@ export default function DashboardPage() {
                   <span>
                     Immediate assistance requested ·{' '}
                     {activeUnacknowledgedIncoming[0].created_at
-                      ? new Date(activeUnacknowledgedIncoming[0].created_at).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
+                      ? formatLocalTime(activeUnacknowledgedIncoming[0].created_at)
                       : 'Just now'}
                   </span>
                   {activeUnacknowledgedIncoming[0].address &&

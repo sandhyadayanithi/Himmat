@@ -10,6 +10,7 @@ from sqlalchemy import desc, or_
 from app.config import get_settings
 from app.models.alert import AlertEvent, EmergencyNotificationLog
 from app.models.contact import TrustedContact
+from app.shared.datetime_utils import to_utc_iso
 from app.schemas.alert import (
     AlertCreateRequest,
     AlertResponse,
@@ -493,9 +494,9 @@ class AlertService:
                     longitude=alert.longitude,
                     address=alert.address,
                     maps_link=maps_link,
-                    created_at=alert.created_at.isoformat() if alert.created_at else None,
-                    opened_at=notif.opened_at.isoformat() if notif.opened_at else None,
-                    acknowledged_at=notif.acknowledged_at.isoformat() if notif.acknowledged_at else None,
+                    created_at=to_utc_iso(alert.created_at),
+                    opened_at=to_utc_iso(notif.opened_at),
+                    acknowledged_at=to_utc_iso(notif.acknowledged_at),
                 )
             )
         return IncomingAlertListResponse(total=len(items), alerts=items)
@@ -759,13 +760,9 @@ class AlertService:
                         provider_message_id=msg_id,
                         fcm_message_id=msg_id,
                         error_message=getattr(n, "error_message", None),
-                        sent_at=n.sent_at.isoformat() if n.sent_at else None,
-                        opened_at=n.opened_at.isoformat() if getattr(n, "opened_at", None) else None,
-                        acknowledged_at=(
-                            n.acknowledged_at.isoformat()
-                            if getattr(n, "acknowledged_at", None)
-                            else None
-                        ),
+                        sent_at=to_utc_iso(n.sent_at),
+                        opened_at=to_utc_iso(getattr(n, "opened_at", None)),
+                        acknowledged_at=to_utc_iso(getattr(n, "acknowledged_at", None)),
                     )
                 )
 
@@ -789,8 +786,8 @@ class AlertService:
             address=alert.address,
             maps_link=resolved_maps_link,
             notes=alert.notes,
-            created_at=alert.created_at.isoformat() if alert.created_at else None,
-            resolved_at=alert.resolved_at.isoformat() if alert.resolved_at else None,
+            created_at=to_utc_iso(alert.created_at),
+            resolved_at=to_utc_iso(alert.resolved_at),
             resolved_by_user_id=getattr(alert, "resolved_by_user_id", None),
             notifications=notifs,
             idempotent_replay=False,

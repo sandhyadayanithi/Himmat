@@ -16,23 +16,13 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { formatLocalTime, formatTriggerTime } from '@/lib/time';
 import type { EmergencyAlertItem } from '@/types/hershield';
 
 interface EmergencyAlertStatusCardProps {
   activeAlert: EmergencyAlertItem | null;
   remainingSeconds?: number | null;
   onResolveAlert: (alertId: string, notes?: string) => Promise<void> | void;
-}
-
-function formatTriggerTime(iso?: string | null): string {
-  if (!iso) return 'Just now';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'Just now';
-  return d.toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-  });
 }
 
 function formatCountdown(seconds: number): string {
@@ -177,13 +167,7 @@ export function EmergencyAlertStatusCard({
               {ackedContacts.map((c) => (
                 <span key={c.id} className="font-semibold">
                   {c.contact_name} acknowledged at{' '}
-                  {c.acknowledged_at
-                    ? new Date(c.acknowledged_at).toLocaleTimeString([], {
-                        hour: 'numeric',
-                        minute: '2-digit',
-                      })
-                    : 'recently'}
-                  .
+                  {c.acknowledged_at ? formatLocalTime(c.acknowledged_at) : 'recently'}.
                 </span>
               ))}
             </div>
@@ -196,12 +180,7 @@ export function EmergencyAlertStatusCard({
             <CheckCircle className="w-4 h-4 text-emerald-800 shrink-0" aria-hidden="true" />
             <span className="font-bold">
               Emergency ended and resolved at{' '}
-              {activeAlert.resolved_at
-                ? new Date(activeAlert.resolved_at).toLocaleTimeString([], {
-                    hour: 'numeric',
-                    minute: '2-digit',
-                  })
-                : 'recently'}
+              {activeAlert.resolved_at ? formatLocalTime(activeAlert.resolved_at) : 'recently'}
             </span>
           </div>
         )}
@@ -251,10 +230,7 @@ export function EmergencyAlertStatusCard({
                   const isFail = log.status === 'FAILED' || log.status === 'PUSH_FAILED';
 
                   const ackTime = log.acknowledged_at
-                    ? new Date(log.acknowledged_at).toLocaleTimeString([], {
-                        hour: 'numeric',
-                        minute: '2-digit',
-                      })
+                    ? formatLocalTime(log.acknowledged_at)
                     : null;
 
                   return (

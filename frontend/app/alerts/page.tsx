@@ -28,6 +28,7 @@ import { apiClient } from '@/lib/api-client';
 import { clearPersistedSession } from '@/lib/session-db';
 import { pushNotificationService } from '@/lib/push-notification-service';
 import { broadcastAlertsUpdated, useIncomingAlerts } from '@/lib/use-incoming-alerts';
+import { formatLocalDateTime, formatLocalTime } from '@/lib/time';
 import type { EmergencyAlertItem, IncomingAlertItem, UserProfile } from '@/types/hershield';
 
 type TabKey = 'unacknowledged' | 'acknowledged' | 'resolved';
@@ -225,7 +226,7 @@ function AlertContent() {
                       <span>
                         Triggered by <strong>{detailAlert.user_name || 'Trusted Contact'}</strong> ·{' '}
                         {detailAlert.created_at
-                          ? new Date(detailAlert.created_at).toLocaleString('en-IN')
+                          ? formatLocalDateTime(detailAlert.created_at)
                           : 'Just now'}
                       </span>
                     </p>
@@ -513,7 +514,7 @@ function AlertContent() {
                           <Clock className="w-3 h-3" aria-hidden="true" />
                           <span>
                             {item.created_at
-                              ? new Date(item.created_at).toLocaleString('en-IN')
+                              ? formatLocalDateTime(item.created_at)
                               : 'Just now'}
                           </span>
                         </span>
@@ -573,7 +574,7 @@ function AlertContent() {
                       <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
                       <div>
                         <p className="font-semibold">
-                          You acknowledged this emergency{item.acknowledged_at ? ` at ${new Date(item.acknowledged_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}.
+                          You acknowledged this emergency{item.acknowledged_at ? ` at ${formatLocalTime(item.acknowledged_at)}` : ''}.
                         </p>
                         <p className="text-[11px] text-emerald-800 mt-0.5">
                           The emergency remains active until the person who triggered it confirms they are safe.

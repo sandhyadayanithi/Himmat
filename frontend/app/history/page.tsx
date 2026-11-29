@@ -32,6 +32,7 @@ import {
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient, type ApiSession } from '@/lib/api-client';
 import { clearPersistedSession, saveCachedStats } from '@/lib/session-db';
+import { formatLocalDateTime, parseUtcDate } from '@/lib/time';
 import type { EmergencyAlertItem, UserProfile } from '@/types/hershield';
 
 type HistoryFilter = 'all' | 'sessions' | 'alerts';
@@ -51,23 +52,15 @@ type TimelineEntry =
     };
 
 function formatDateTime(iso?: string | null): string {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  return formatLocalDateTime(iso);
 }
 
 function formatSessionDurationText(startIso?: string | null, endIso?: string | null): string {
-  if (!startIso) return 'Not started';
-  const start = new Date(startIso).getTime();
-  if (Number.isNaN(start)) return '—';
-  const end = endIso ? new Date(endIso).getTime() : Date.now();
+  const startDate = parseUtcDate(startIso);
+  if (!startDate) return 'Not started';
+  const start = startDate.getTime();
+  const endDate = parseUtcDate(endIso);
+  const end = endDate ? endDate.getTime() : Date.now();
   const totalSec = Math.max(0, Math.floor((end - start) / 1000));
   const hrs = Math.floor(totalSec / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);

@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import Column, String, Float, DateTime, Text, ForeignKey
 from sqlalchemy.orm import relationship
 from app.database import Base
+from app.shared.datetime_utils import now_utc, to_utc_iso
 
 
 class AlertEvent(Base):
@@ -25,8 +26,8 @@ class AlertEvent(Base):
     longitude = Column(Float, nullable=True)
     address = Column(String(255), nullable=True)
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
-    resolved_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=now_utc, nullable=False)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
     resolved_by_user_id = Column(String(64), nullable=True)
 
     notifications = relationship(
@@ -50,8 +51,8 @@ class AlertEvent(Base):
             "longitude": self.longitude,
             "address": self.address,
             "notes": self.notes,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "resolved_at": self.resolved_at.isoformat() if self.resolved_at else None,
+            "created_at": to_utc_iso(self.created_at),
+            "resolved_at": to_utc_iso(self.resolved_at),
             "resolved_by_user_id": self.resolved_by_user_id,
             "notifications": [n.to_dict() for n in self.notifications] if self.notifications else [],
         }
@@ -75,9 +76,9 @@ class EmergencyNotificationLog(Base):
     fcm_message_id = Column(String(128), nullable=True)
     payload_json = Column(Text, nullable=True)
     error_message = Column(Text, nullable=True)
-    sent_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
-    opened_at = Column(DateTime, nullable=True)
-    acknowledged_at = Column(DateTime, nullable=True)
+    sent_at = Column(DateTime(timezone=True), default=now_utc, nullable=False)
+    opened_at = Column(DateTime(timezone=True), nullable=True)
+    acknowledged_at = Column(DateTime(timezone=True), nullable=True)
 
     alert = relationship("AlertEvent", back_populates="notifications")
 
@@ -104,7 +105,7 @@ class EmergencyNotificationLog(Base):
             "fcm_message_id": msg_id,
             "payload": payload,
             "error_message": self.error_message,
-            "sent_at": self.sent_at.isoformat() if self.sent_at else None,
-            "opened_at": self.opened_at.isoformat() if self.opened_at else None,
-            "acknowledged_at": self.acknowledged_at.isoformat() if self.acknowledged_at else None,
+            "sent_at": to_utc_iso(self.sent_at),
+            "opened_at": to_utc_iso(self.opened_at),
+            "acknowledged_at": to_utc_iso(self.acknowledged_at),
         }

@@ -23,6 +23,8 @@ def test_create_alert_and_notifications(client):
     assert data["severity"] == "HIGH"
     assert data["status"] == "UNACKNOWLEDGED"
     assert data["idempotent_replay"] is False
+    assert data["created_at"] is not None
+    assert data["created_at"].endswith("Z")
     assert len(data["notifications"]) >= 1
     assert all(n["channel"] == "APPWRITE_PUSH" for n in data["notifications"])
 
@@ -285,4 +287,43 @@ def test_sos_3state_lifecycle_transitions(client, db_session):
     ack3 = alert_service.acknowledge_alert(alert_id, user_c1.id, db_session)
     assert ack3 is not None
     assert ack3.status == "RESOLVED"
+
+
+def test_sos_timestamp_utc_serialization(client, db_session):
+    """Verify alert timestamps are strictly serialized as UTC ISO 8601 strings ending in 'Z'."""
+    from app.services.alert_service import alert_service
+
+    resp = client.post(
+        "/api/v1/alerts",
+        json={
+            "session_id": "sess_time_test",
+            "severity": "HIGH",
+            "trigger_source": "MANUAL_SOS",
+            "notes": "Timestamp UTC test",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+
+    # Alert level timestamps
+    assert data["created_at"].endswith("Z")
+    assert "T" in data["created_at"]
+
+    # Notification level timestamps
+    assert len(data["notifications"]) > 0
+    notif = data["notifications"][0]
+    assert notif["sent_at"].endswith("Z")
+
+    # Acknowledge and resolve
+    alert_id = data["alert_id"]
+    acked = alert_service.acknowledge_alert(alert_id, notif["contact_id"], db_session)
+    if acked:
+        acked_notif = next((n for n in acked.notifications if n.id == notif["id"]), None)
+        if acked_notif and acked_notif.acknowledged_at:
+            assert acked_notif.acknowledged_at.endswith("Z")
+
+    resolved = alert_service.resolve_alert(alert_id, notes="Safe", db=db_session)
+    assert resolved is not None
+    assert resolved.resolved_at.endswith("Z")
+
 
