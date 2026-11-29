@@ -106,10 +106,19 @@ export function SafetyModeCard({
               variant="danger"
               size="lg"
               fullWidth
+              disabled={!canActivate}
               onClick={onTriggerSOS}
               className="min-h-[60px] text-base sm:text-lg font-bold tracking-wide shadow-editorial"
+              title={
+                !canActivate && activationRequirementMessage
+                  ? activationRequirementMessage
+                  : undefined
+              }
             >
-              <Radio className="w-6 h-6 animate-pulse" aria-hidden="true" />
+              <Radio
+                className={`w-6 h-6 ${canActivate ? 'animate-pulse' : ''}`}
+                aria-hidden="true"
+              />
               <span>Immediate SOS Trigger</span>
             </Button>
           )}
