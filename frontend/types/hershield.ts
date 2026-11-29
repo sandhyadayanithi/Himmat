@@ -106,15 +106,17 @@ export interface LocationTelemetry {
 
 export type AlertSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export type AlertStatus =
+  | 'UNACKNOWLEDGED'
+  | 'ACKNOWLEDGED'
+  | 'RESOLVED'
+  | 'NO_CONTACTS'
   | 'CREATED'
   | 'QUEUED'
   | 'SENT'
   | 'PARTIAL'
   | 'FAILED'
   | 'OPENED'
-  | 'ACKNOWLEDGED'
-  | 'RESOLVED'
-  | 'NO_CONTACTS';
+  | string;
 export type TriggerSource = 'AUTOMATIC_VOICE_RISK' | 'MANUAL_SOS' | 'SAFETY_CHECK_TIMEOUT' | 'DURESS_TRIGGER';
 
 export interface AlertNotificationItem {
@@ -168,6 +170,7 @@ export interface EmergencyAlertItem {
   notes?: string | null;
   created_at: string;
   resolved_at?: string | null;
+  resolved_by_user_id?: string | null;
   notifications: AlertNotificationItem[];
   idempotent_replay?: boolean;
 }

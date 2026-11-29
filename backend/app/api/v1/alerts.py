@@ -201,15 +201,19 @@ def acknowledge_alert(
 @router.post(
     "/resolve",
     response_model=AlertResponse,
-    summary="Resolve an active emergency alert",
+    summary="Resolve an active emergency alert (sender only)",
 )
 def resolve_alert(
     request: AlertResolveRequest,
+    current_user: Optional[User] = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ) -> AlertResponse:
-    """Mark an alert safe and notify contacts."""
+    """Mark an alert safe and notify contacts. Only the SOS sender may resolve."""
     resolved = alert_service.resolve_alert(
-        alert_id=request.alert_id, notes=request.notes or "User confirmed safe", db=db
+        alert_id=request.alert_id,
+        notes=request.notes or "User confirmed safe",
+        db=db,
+        resolving_user_id=current_user.id if current_user else None,
     )
     if not resolved:
         raise HTTPException(status_code=404, detail="Alert not found")

@@ -203,38 +203,39 @@ export default function DashboardPage() {
     return () => clearInterval(interval);
   }, [activeAlert, alertExpiresAt]);
 
-  // Poll backend for push notification updates (QUEUED -> SENT/FAILED, OPENED, ACKNOWLEDGED)
+  // Poll backend for active alert lifecycle updates (UNACKNOWLEDGED -> ACKNOWLEDGED, contact responses)
   useEffect(() => {
     if (!activeAlert || activeAlert.status === 'RESOLVED') return;
-    const hasPendingPush = (activeAlert.notifications || []).some(
-      (n) => n.channel === 'APPWRITE_PUSH' && n.status === 'QUEUED'
-    );
-    if (!hasPendingPush) return;
 
-    let attempts = 0;
-    const pollTimer = setInterval(async () => {
-      attempts += 1;
-      if (attempts > 6) {
-        clearInterval(pollTimer);
-        return;
-      }
+    const pollActiveAlert = async () => {
       try {
         const res = await apiClient.listMyAlerts(5);
         const updated = (res.alerts || []).find((a) => a.alert_id === activeAlert.alert_id);
         if (!updated) return;
 
-        const updatedPush = (updated.notifications || []).filter((n) => n.channel === 'APPWRITE_PUSH');
-        const stillQueued = updatedPush.some((n) => n.status === 'QUEUED');
-        if (!stillQueued || updated.status !== activeAlert.status) {
+        const prevJson = JSON.stringify({
+          status: activeAlert.status,
+          notifs: (activeAlert.notifications || []).map((n) => ({ s: n.status, a: n.acknowledged_at })),
+        });
+        const nextJson = JSON.stringify({
+          status: updated.status,
+          notifs: (updated.notifications || []).map((n) => ({ s: n.status, a: n.acknowledged_at })),
+        });
+        if (prevJson !== nextJson) {
           setActiveAlert(updated);
-          if (!stillQueued) clearInterval(pollTimer);
         }
       } catch {
         // Ignore transient polling failures
       }
-    }, 4000);
+    };
 
-    return () => clearInterval(pollTimer);
+    const pollTimer = setInterval(pollActiveAlert, 4000);
+    window.addEventListener(HIMMAT_ALERTS_UPDATED_EVENT, pollActiveAlert);
+
+    return () => {
+      clearInterval(pollTimer);
+      window.removeEventListener(HIMMAT_ALERTS_UPDATED_EVENT, pollActiveAlert);
+    };
   }, [activeAlert]);
 
   // Refresh incoming emergency alerts when a foreground push arrives, alerts are updated, or periodically
@@ -1008,11 +1009,17 @@ export default function DashboardPage() {
     }
   };
 
-  // Emergency Alert Triggers (Fetches fresh GPS if needed, dispatches Bird SMS & shows top notification)
+  // Emergency Alert Triggers (Fetches fresh GPS if needed, dispatches notifications & shows top notification)
   const handleTriggerEmergency = async (
     triggerSource: string = 'MANUAL_SOS',
     notes: string = 'Immediate SOS Trigger clicked'
   ) => {
+    // Immediate SOS trigger requires valid location, matching Start Safety Mode
+    if (triggerSource === 'MANUAL_SOS' && !canActivateSafetyMode) {
+      console.warn('Immediate SOS Trigger blocked: Location permission and active GPS tracking are required.');
+      return;
+    }
+
     const currSess = activeSessionId || 'session_hershield_demo';
     let targetLat: number | null = hasValidLocation && location ? location.latitude : null;
     let targetLng: number | null = hasValidLocation && location ? location.longitude : null;

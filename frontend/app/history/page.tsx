@@ -436,17 +436,19 @@ export default function SafetyHistoryPage() {
               const mapsUrl =
                 a.maps_link ||
                 (hasLocation ? `https://maps.google.com/?q=${a.latitude},${a.longitude}` : null);
-              const pushLogs = (a.notifications || []).filter((n) => n.channel === 'APPWRITE_PUSH');
-              const pushAcked = pushLogs.filter((n) => n.status === 'ACKNOWLEDGED').length;
-              const pushOpened = pushLogs.filter(
+              const notifLogs = a.notifications || [];
+              const ackedLogs = notifLogs.filter((n) => n.status === 'ACKNOWLEDGED');
+              const openedLogs = notifLogs.filter(
                 (n) => n.status === 'OPENED' || n.status === 'ACKNOWLEDGED'
-              ).length;
-              const pushSent = pushLogs.filter((n) => n.status === 'SENT').length;
-              const pushQueued = pushLogs.filter(
-                (n) => n.status === 'QUEUED' || n.status === 'CREATED'
-              ).length;
-              const pushFailed = pushLogs.filter((n) => n.status === 'FAILED').length;
-              const firstPushError = pushLogs.find((n) => n.error_message)?.error_message;
+              );
+              const deliveredLogs = notifLogs.filter((n) => n.status === 'SENT' || n.status === 'OPENED' || n.status === 'ACKNOWLEDGED');
+              const failedLogs = notifLogs.filter((n) => n.status === 'FAILED');
+              const firstError = notifLogs.find((n) => n.error_message)?.error_message;
+
+              // Derive 3-state display
+              const isResolved = a.status === 'RESOLVED';
+              const isAcknowledged = a.status === 'ACKNOWLEDGED';
+              const isUnacknowledged = a.status === 'UNACKNOWLEDGED';
 
               return (
                 <Card
@@ -488,16 +490,55 @@ export default function SafetyHistoryPage() {
                       </div>
                     </div>
 
-                    {a.status === 'RESOLVED' ? (
-                      <StatusBadge variant="active">{a.status}</StatusBadge>
+                    {isResolved ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 border-2 border-emerald-800 text-emerald-950 font-body text-label-sm font-bold">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-800" />
+                        RESOLVED
+                      </span>
+                    ) : isAcknowledged ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-100 border-2 border-blue-800 text-blue-950 font-body text-label-sm font-bold">
+                        <ShieldCheck className="w-4 h-4 text-blue-800" />
+                        ACKNOWLEDGED
+                      </span>
+                    ) : isUnacknowledged ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 border-2 border-amber-800 text-amber-950 font-body text-label-sm font-bold">
+                        <Clock className="w-4 h-4 text-amber-800 animate-spin" />
+                        UNACKNOWLEDGED
+                      </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sos-coral border-2 border-[#1E1E1E] text-white font-body text-label-sm font-bold">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-100 border-2 border-neutral-800 text-neutral-900 font-body text-label-sm font-bold">
                         {a.status}
                       </span>
                     )}
                   </div>
 
-                  {/* Location & SMS Summary */}
+                  {/* 3-State Lifecycle Status Summary Banner */}
+                  <div className="rounded-lg p-2.5 border-2 text-xs font-body">
+                    {isResolved ? (
+                      <div className="flex items-center gap-2 text-emerald-900 bg-emerald-50 border-emerald-300 p-2 rounded">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                        <span>
+                          <strong>Resolved:</strong> Sender confirmed safe{a.resolved_at ? ` at ${formatDateTime(a.resolved_at)}` : ''}.
+                        </span>
+                      </div>
+                    ) : isAcknowledged ? (
+                      <div className="flex items-center gap-2 text-blue-900 bg-blue-50 border-blue-300 p-2 rounded">
+                        <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
+                        <span>
+                          <strong>Acknowledged:</strong> Responded to by {ackedLogs.map((l) => l.contact_name).join(', ') || 'trusted contacts'}. Emergency remains active.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 text-amber-900 bg-amber-50 border-amber-300 p-2 rounded">
+                        <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                        <span>
+                          <strong>Waiting for response:</strong> Waiting for a trusted contact to acknowledge your SOS.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Location & Notification Summary */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-light-outline-variant">
                     <div className="flex items-start gap-2 text-xs">
                       <MapPin className="w-4 h-4 text-[#1E1E1E] shrink-0 mt-0.5" aria-hidden="true" />
@@ -534,45 +575,39 @@ export default function SafetyHistoryPage() {
                       <MessageSquare className="w-4 h-4 text-[#1E1E1E] shrink-0 mt-0.5" aria-hidden="true" />
                       <div className="flex flex-col gap-1">
                         <span className="text-light-on-surface-variant">Emergency Notification Status</span>
-                        {pushLogs.length === 0 ? (
+                        {notifLogs.length === 0 ? (
                           <span className="font-body font-medium text-light-on-surface-variant">
                             No trusted contacts notified
                           </span>
                         ) : (
                           <div className="flex flex-col gap-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              {pushAcked > 0 && (
+                              {ackedLogs.length > 0 && (
                                 <span className="inline-flex items-center gap-1 font-semibold text-emerald-900">
                                   <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                  {pushAcked} responding
+                                  {ackedLogs.length} acknowledged
                                 </span>
                               )}
-                              {pushOpened > 0 && (
+                              {openedLogs.length > ackedLogs.length && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-blue-800">
+                                  {openedLogs.length - ackedLogs.length} opened
+                                </span>
+                              )}
+                              {deliveredLogs.length > 0 && (
                                 <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
-                                  {pushOpened} opened
+                                  {deliveredLogs.length} delivered
                                 </span>
                               )}
-                              {pushSent > 0 && (
-                                <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
-                                  {pushSent} delivered
-                                </span>
-                              )}
-                              {pushQueued > 0 && (
-                                <span className="inline-flex items-center gap-1 font-semibold text-amber-800">
-                                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                                  {pushQueued} sent
-                                </span>
-                              )}
-                              {pushFailed > 0 && (
+                              {failedLogs.length > 0 && (
                                 <span className="inline-flex items-center gap-1 font-semibold text-red-700">
                                   <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                                  {pushFailed} failed
+                                  {failedLogs.length} failed
                                 </span>
                               )}
                             </div>
-                            {firstPushError && (
+                            {firstError && (
                               <span className="text-[11px] text-light-on-surface-variant">
-                                {firstPushError}
+                                {firstError}
                               </span>
                             )}
                           </div>
@@ -581,12 +616,13 @@ export default function SafetyHistoryPage() {
                     </div>
                   </div>
 
-                  {/* Per-Contact Push & Acknowledgement Chips */}
-                  {pushLogs.length > 0 && (
+                  {/* Per-Contact Response & Acknowledgement Chips */}
+                  {notifLogs.length > 0 && (
                     <div className="flex flex-wrap gap-2 pt-1">
-                      {pushLogs.map((log) => {
+                      {notifLogs.map((log) => {
                         const failed = log.status === 'FAILED';
                         const acked = log.status === 'ACKNOWLEDGED';
+                        const opened = log.status === 'OPENED';
                         const pending = log.status === 'QUEUED' || log.status === 'CREATED';
                         return (
                           <span
@@ -596,16 +632,23 @@ export default function SafetyHistoryPage() {
                               failed
                                 ? 'bg-red-50 border-red-300 text-red-900'
                                 : acked
-                                ? 'bg-emerald-100 border-emerald-500 text-emerald-950'
+                                ? 'bg-emerald-100 border-emerald-500 text-emerald-950 font-bold'
+                                : opened
+                                ? 'bg-blue-50 border-blue-300 text-blue-900'
                                 : pending
                                 ? 'bg-amber-50 border-amber-300 text-amber-900'
                                 : 'bg-emerald-50 border-emerald-300 text-emerald-900'
                             }`}
                           >
                             <span className="font-semibold">{log.contact_name}</span>
-                            <span className="font-mono text-[10px] font-bold uppercase">
-                              · {log.status}
+                            <span className="font-mono text-[10px] uppercase">
+                              · {acked ? 'ACKNOWLEDGED' : opened ? 'OPENED' : log.status}
                             </span>
+                            {acked && log.acknowledged_at && (
+                              <span className="text-[10px] text-emerald-800">
+                                ({formatDateTime(log.acknowledged_at)})
+                              </span>
+                            )}
                           </span>
                         );
                       })}

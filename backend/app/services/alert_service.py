@@ -95,7 +95,7 @@ class AlertService:
             .filter(
                 AlertEvent.session_id == session_id,
                 AlertEvent.severity == request.severity,
-                AlertEvent.status.in_(["CREATED", "QUEUED", "SENT", "DISPATCHED", "PARTIAL", "ACKNOWLEDGED"]),
+                AlertEvent.status.in_(["UNACKNOWLEDGED", "ACKNOWLEDGED", "CREATED", "QUEUED", "SENT", "DISPATCHED", "PARTIAL"]),
                 AlertEvent.created_at >= cooldown_cutoff,
             )
             .order_by(desc(AlertEvent.created_at))
@@ -381,33 +381,17 @@ class AlertService:
         )
 
     def _compute_alert_status(self, total_contacts: int, notif_statuses: List[str]) -> str:
-        """Derive AlertEvent.status strictly from per-recipient notification states."""
-        if not notif_statuses:
-            return "NO_CONTACTS" if total_contacts == 0 else "CREATED"
-
+        """Derive AlertEvent.status according to the unified 3-state SOS lifecycle.
+        - UNACKNOWLEDGED: SOS triggered, awaiting contact response.
+        - ACKNOWLEDGED: At least one contact has acknowledged the SOS.
+        - RESOLVED: Sender has confirmed safe and resolved the emergency.
+        - NO_CONTACTS: No trusted contacts were configured.
+        """
+        if total_contacts == 0:
+            return "NO_CONTACTS"
         if any(s == "ACKNOWLEDGED" for s in notif_statuses):
             return "ACKNOWLEDGED"
-        if any(s == "OPENED" for s in notif_statuses):
-            return "OPENED"
-
-        sent = [s for s in notif_statuses if s == "SENT"]
-        queued = [s for s in notif_statuses if s == "QUEUED"]
-        created_only = [s for s in notif_statuses if s == "CREATED"]
-        failed = [s for s in notif_statuses if s == "FAILED"]
-
-        if len(sent) == len(notif_statuses):
-            return "SENT"
-        if len(queued) > 0 and len(failed) == 0 and len(sent) == 0:
-            return "QUEUED"
-        if (len(sent) > 0 or len(queued) > 0) and (len(failed) > 0 or len(created_only) > 0):
-            return "PARTIAL"
-        if len(sent) > 0 and len(queued) > 0:
-            return "SENT"
-        if len(created_only) == len(notif_statuses):
-            return "CREATED"
-        if len(created_only) > 0 and len(failed) > 0:
-            return "PARTIAL"
-        return "FAILED"
+        return "UNACKNOWLEDGED"
 
     def refresh_alert_delivery_statuses(self, alert: AlertEvent, db: Session) -> None:
         """Poll Appwrite Messaging for any QUEUED push logs and sync downstream results."""
@@ -533,7 +517,8 @@ class AlertService:
         if not is_sender and not is_recipient:
             return None
 
-        if alert.status == "QUEUED":
+        has_queued = any(n.status == "QUEUED" for n in (alert.notifications or []))
+        if has_queued and alert.status != "RESOLVED":
             self.refresh_alert_delivery_statuses(alert, db)
 
         sender_name = None
@@ -563,11 +548,6 @@ class AlertService:
             notif.status = "OPENED"
 
         alert = db.query(AlertEvent).filter(AlertEvent.id == alert_id).first()
-        if alert and alert.status != "RESOLVED":
-            push_logs = [n for n in (alert.notifications or []) if n.channel == "APPWRITE_PUSH"]
-            alert.status = self._compute_alert_status(
-                len(push_logs), [n.status for n in push_logs]
-            )
         db.commit()
         if alert:
             db.refresh(alert)
@@ -595,10 +575,7 @@ class AlertService:
 
         alert = db.query(AlertEvent).filter(AlertEvent.id == alert_id).first()
         if alert and alert.status != "RESOLVED":
-            push_logs = [n for n in (alert.notifications or []) if n.channel == "APPWRITE_PUSH"]
-            alert.status = self._compute_alert_status(
-                len(push_logs), [n.status for n in push_logs]
-            )
+            alert.status = "ACKNOWLEDGED"
         db.commit()
         if alert:
             db.refresh(alert)
@@ -646,7 +623,7 @@ class AlertService:
 
         alerts = query.limit(limit).all()
         for a in alerts:
-            if a.status in ("QUEUED", "PARTIAL"):
+            if a.status != "RESOLVED" and any(n.status == "QUEUED" for n in (a.notifications or [])):
                 self.refresh_alert_delivery_statuses(a, db)
 
         return AlertListResponse(
@@ -655,15 +632,28 @@ class AlertService:
         )
 
     def resolve_alert(
-        self, alert_id: str, notes: str, db: Session
+        self,
+        alert_id: str,
+        notes: str,
+        db: Session,
+        resolving_user_id: Optional[str] = None,
     ) -> Optional[AlertResponse]:
-        """Resolve active alert and notify contacts."""
+        """Resolve active alert and notify contacts. Only the SOS sender may resolve."""
         alert = db.query(AlertEvent).filter(AlertEvent.id == alert_id).first()
         if not alert:
             return None
 
+        # Authorization: Only the SOS sender can resolve their emergency
+        if resolving_user_id and alert.user_id and resolving_user_id != alert.user_id:
+            from fastapi import HTTPException
+            raise HTTPException(
+                status_code=403,
+                detail="Only the SOS sender can resolve their emergency alert.",
+            )
+
         alert.status = "RESOLVED"
         alert.resolved_at = datetime.now(timezone.utc)
+        alert.resolved_by_user_id = resolving_user_id or alert.user_id
         if notes:
             alert.notes = (alert.notes or "") + f" | Resolved: {notes}"
         db.commit()
@@ -801,6 +791,7 @@ class AlertService:
             notes=alert.notes,
             created_at=alert.created_at.isoformat() if alert.created_at else None,
             resolved_at=alert.resolved_at.isoformat() if alert.resolved_at else None,
+            resolved_by_user_id=getattr(alert, "resolved_by_user_id", None),
             notifications=notifs,
             idempotent_replay=False,
         )

@@ -567,16 +567,32 @@ function AlertContent() {
                     )}
                   </div>
 
-                  {/* Action Bar */}
+                  {/* Action Bar & Acknowledged guidance */}
+                  {activeTab === 'acknowledged' && item.alert_status !== 'RESOLVED' && (
+                    <div className="rounded-lg bg-emerald-50 border border-emerald-300 p-2.5 text-xs text-emerald-950 font-body flex items-start gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div>
+                        <p className="font-semibold">
+                          You acknowledged this emergency{item.acknowledged_at ? ` at ${new Date(item.acknowledged_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}.
+                        </p>
+                        <p className="text-[11px] text-emerald-800 mt-0.5">
+                          The emergency remains active until the person who triggered it confirms they are safe.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1E1E1E]/10">
                     <span className="text-[11px] font-body text-light-on-surface-variant">
                       {isUnacked ? (
                         <strong className="text-red-700 font-semibold">Requires immediate response</strong>
                       ) : item.alert_status === 'RESOLVED' ? (
-                        'Emergency has been resolved by sender'
+                        <span className="text-light-on-surface-variant font-medium">
+                          Emergency ended · Resolved by sender
+                        </span>
                       ) : (
                         <span className="text-emerald-800 font-semibold flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5 inline" /> You are responding
+                          <CheckCircle2 className="w-3.5 h-3.5 inline" /> Responding
                         </span>
                       )}
                     </span>
@@ -586,7 +602,7 @@ function AlertContent() {
                         href={`/alerts?id=${encodeURIComponent(item.alert_id)}`}
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border-2 border-[#1E1E1E] shadow-editorial-sm font-body text-xs font-bold text-[#1E1E1E] hover:bg-pastel-butter transition-colors"
                       >
-                        <span>View Emergency</span>
+                        <span>{item.alert_status === 'RESOLVED' ? 'View Details' : 'View Emergency'}</span>
                         <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                       </Link>
 

@@ -21,7 +21,7 @@ def test_create_alert_and_notifications(client):
     assert "alert_id" in data
     assert data["session_id"] == "session_alert_1"
     assert data["severity"] == "HIGH"
-    assert data["status"] == "SENT"
+    assert data["status"] == "UNACKNOWLEDGED"
     assert data["idempotent_replay"] is False
     assert len(data["notifications"]) >= 1
     assert all(n["channel"] == "APPWRITE_PUSH" for n in data["notifications"])
@@ -136,7 +136,7 @@ def test_user_to_user_push_lifecycle_offline_and_acknowledge(client, db_session,
     assert resp.status_code == 200
     data = resp.json()
     assert pushed_targets == ["pt_b_target_1"]
-    assert data["status"] == "QUEUED"  # Bob QUEUED, Carol CREATED (in-app, 0 devices)
+    assert data["status"] == "UNACKNOWLEDGED"  # Bob & Carol notified, but awaiting acknowledgement
 
     by_recipient = {n["recipient_user_id"]: n for n in data["notifications"]}
     assert by_recipient[user_b.id]["status"] == "QUEUED"
@@ -159,7 +159,9 @@ def test_user_to_user_push_lifecycle_offline_and_acknowledge(client, db_session,
 
     opened = alert_service.mark_notification_opened(data["alert_id"], user_c.id, db_session)
     assert opened is not None
-    assert opened.status == "OPENED"
+    assert opened.status == "UNACKNOWLEDGED"
+    carol_notif = next(n for n in opened.notifications if n.recipient_user_id == user_c.id)
+    assert carol_notif.status == "OPENED"
 
     acked = alert_service.acknowledge_alert(data["alert_id"], user_c.id, db_session)
     assert acked is not None
@@ -182,3 +184,105 @@ def test_zero_contacts_returns_no_contacts(client):
     assert resp.status_code == 200
     assert resp.json()["status"] == "NO_CONTACTS"
     assert resp.json()["notifications"] == []
+
+
+def test_sos_3state_lifecycle_transitions(client, db_session):
+    """Test full 3-state SOS lifecycle transitions and security enforcement:
+    1. UNACKNOWLEDGED upon trigger
+    2. ACKNOWLEDGED upon first contact acknowledgement
+    3. Multiple acknowledgements preserve ACKNOWLEDGED state
+    4. Receiver cannot resolve sender's SOS (403 Forbidden)
+    5. Only sender can resolve -> RESOLVED
+    6. Reverting from RESOLVED to ACKNOWLEDGED is prohibited
+    """
+    from app.services.alert_service import alert_service
+    from fastapi import HTTPException
+    import pytest
+
+    user_sender = User(id="sender_u1", firebase_uid="fb_sender", email="sender@himmat.app", full_name="Sender Sarah")
+    user_c1 = User(id="contact_u1", firebase_uid="fb_c1", email="c1@himmat.app", full_name="Bhuvana")
+    user_c2 = User(id="contact_u2", firebase_uid="fb_c2", email="c2@himmat.app", full_name="San")
+    db_session.add_all([user_sender, user_c1, user_c2])
+    db_session.flush()
+
+    db_session.add_all([
+        EmergencyContact(
+            id="ec_s_c1",
+            user_id=user_sender.id,
+            contact_user_id=user_c1.id,
+            name=user_c1.full_name,
+            email=user_c1.email,
+            relationship_type="Sister",
+            is_primary=True,
+        ),
+        EmergencyContact(
+            id="ec_s_c2",
+            user_id=user_sender.id,
+            contact_user_id=user_c2.id,
+            name=user_c2.full_name,
+            email=user_c2.email,
+            relationship_type="Friend",
+            is_primary=False,
+        ),
+    ])
+    db_session.commit()
+
+    # Step 1: Trigger SOS -> UNACKNOWLEDGED
+    resp = client.post(
+        "/api/v1/alerts",
+        json={
+            "session_id": "sess_3state_1",
+            "user_id": user_sender.id,
+            "user_name": user_sender.full_name,
+            "severity": "CRITICAL",
+            "trigger_source": "MANUAL_SOS",
+        },
+    )
+    assert resp.status_code == 200
+    alert_data = resp.json()
+    alert_id = alert_data["alert_id"]
+    assert alert_data["status"] == "UNACKNOWLEDGED"
+
+    # Step 2: Bhuvana acknowledges -> transitions to ACKNOWLEDGED
+    ack1 = alert_service.acknowledge_alert(alert_id, user_c1.id, db_session)
+    assert ack1 is not None
+    assert ack1.status == "ACKNOWLEDGED"
+
+    # Step 3: San acknowledges -> stays ACKNOWLEDGED with both acknowledgements recorded
+    ack2 = alert_service.acknowledge_alert(alert_id, user_c2.id, db_session)
+    assert ack2 is not None
+    assert ack2.status == "ACKNOWLEDGED"
+
+    by_uid = {n.recipient_user_id: n for n in ack2.notifications}
+    assert by_uid[user_c1.id].status == "ACKNOWLEDGED"
+    assert by_uid[user_c1.id].acknowledged_at is not None
+    assert by_uid[user_c2.id].status == "ACKNOWLEDGED"
+    assert by_uid[user_c2.id].acknowledged_at is not None
+
+    # Step 4: Bhuvana (receiver) attempts to resolve Sarah's SOS -> 403 Forbidden!
+    with pytest.raises(HTTPException) as exc_info:
+        alert_service.resolve_alert(
+            alert_id=alert_id,
+            notes="Bhuvana trying to resolve",
+            db=db_session,
+            resolving_user_id=user_c1.id,
+        )
+    assert exc_info.value.status_code == 403
+
+    # Step 5: Sarah (sender) resolves SOS -> transitions to RESOLVED
+    res = alert_service.resolve_alert(
+        alert_id=alert_id,
+        notes="Sarah confirmed safe",
+        db=db_session,
+        resolving_user_id=user_sender.id,
+    )
+    assert res is not None
+    assert res.status == "RESOLVED"
+    assert res.resolved_at is not None
+    assert res.resolved_by_user_id == user_sender.id
+
+    # Step 6: Subsequent acknowledgement cannot revert RESOLVED back to ACKNOWLEDGED
+    ack3 = alert_service.acknowledge_alert(alert_id, user_c1.id, db_session)
+    assert ack3 is not None
+    assert ack3.status == "RESOLVED"
+

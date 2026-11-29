@@ -72,7 +72,7 @@ class AlertResponse(BaseModel):
     alert_id: str
     session_id: str
     severity: str
-    status: str = "TRIGGERED"
+    status: str = "UNACKNOWLEDGED"
     trigger_source: str = "MANUAL_SOS"
     user_id: Optional[str] = "mock_user_123"
     user_name: Optional[str] = None
@@ -84,6 +84,7 @@ class AlertResponse(BaseModel):
     notes: Optional[str] = None
     created_at: Optional[str] = None
     resolved_at: Optional[str] = None
+    resolved_by_user_id: Optional[str] = None
     notifications: List[NotificationLogItem] = Field(default_factory=list)
     idempotent_replay: bool = False
 
