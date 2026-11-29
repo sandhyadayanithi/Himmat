@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Clock, MapPin, Mic, ShieldCheck, ShieldOff } from 'lucide-react';
+import { Clock, MapPin, Mic, Radio, ShieldCheck, ShieldOff } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -13,7 +13,11 @@ interface SafetyModeCardProps {
   elapsedSeconds: number;
   voiceMonitoring: MonitoringStatus;
   locationMonitoring: MonitoringStatus;
+  canActivate?: boolean;
+  activationRequirementMessage?: string | null;
+  onEnableLocation?: () => void;
   onToggle: () => void;
+  onTriggerSOS?: () => void;
 }
 
 export function SafetyModeCard({
@@ -21,116 +25,130 @@ export function SafetyModeCard({
   elapsedSeconds,
   voiceMonitoring,
   locationMonitoring,
+  canActivate = true,
+  activationRequirementMessage = null,
+  onEnableLocation,
   onToggle,
+  onTriggerSOS,
 }: SafetyModeCardProps) {
   const isActive = status === 'active';
+  const isToggleDisabled = !isActive && !canActivate;
 
   return (
     <section aria-labelledby="safety-mode-heading">
       <Card
-        variant={isActive ? 'active' : 'outlined'}
-        className="p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg"
+        variant={isActive ? 'active' : 'elevated'}
+        className="p-gutter-lg flex flex-col gap-gutter-md"
       >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-gutter-lg">
-          <div className="flex flex-col gap-gutter-sm max-w-prose">
-            <div className="flex flex-wrap items-center gap-gutter-sm">
-              <StatusBadge variant={isActive ? 'active' : 'inactive'}>
-                {isActive ? 'SAFETY MODE ACTIVE' : 'SAFETY MODE INACTIVE'}
-              </StatusBadge>
-            </div>
-
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
             <h2
               id="safety-mode-heading"
-              className="font-headline text-headline-md text-light-on-surface"
+              className="font-serif font-bold text-2xl text-[#1E1E1E]"
             >
-              Safety Mode
+              {isActive ? 'Protected' : 'Safety Mode'}
             </h2>
-
-            <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-              Activate Safety Mode before starting your journey. HERShield will monitor your active
-              safety session for potential distress signals.
-            </p>
+            <StatusBadge variant={isActive ? 'active' : 'inactive'}>
+              {isActive ? 'ACTIVE' : 'STANDBY'}
+            </StatusBadge>
           </div>
 
-          <div className="flex flex-col items-stretch sm:items-end gap-gutter-sm shrink-0">
-            <Button
-              type="button"
-              variant={isActive ? 'danger' : 'primary'}
-              size="lg"
-              onClick={onToggle}
-            >
-              {isActive ? (
-                <>
-                  <ShieldOff className="w-5 h-5" aria-hidden="true" />
-                  <span>Stop Safety Mode</span>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-                  <span>Activate Safety Mode</span>
-                </>
+          {isToggleDisabled && activationRequirementMessage && (
+            <div className="flex items-center gap-2">
+              <span className="font-body text-label-sm text-light-on-surface-variant">
+                GPS required
+              </span>
+              {onEnableLocation && (
+                <button
+                  type="button"
+                  onClick={onEnableLocation}
+                  className="font-body text-label-sm font-bold text-[#1E1E1E] underline decoration-2 decoration-pineapple-yellow underline-offset-2 hover:opacity-80 cursor-pointer"
+                >
+                  Enable GPS
+                </button>
               )}
-            </Button>
-          </div>
+            </div>
+          )}
         </div>
 
-        {/* Active Monitoring Panel (Visible when Safety Mode is Active) */}
+        {/* High-Visibility Primary CTAs */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Button
+            type="button"
+            variant={isActive ? 'secondary' : 'primary'}
+            size="lg"
+            fullWidth
+            disabled={isToggleDisabled}
+            onClick={onToggle}
+            className="min-h-[60px] text-base sm:text-lg font-bold shadow-editorial"
+            title={
+              isToggleDisabled && activationRequirementMessage
+                ? activationRequirementMessage
+                : undefined
+            }
+          >
+            {isActive ? (
+              <>
+                <ShieldOff className="w-6 h-6" aria-hidden="true" />
+                <span>Stop Safety Mode</span>
+              </>
+            ) : (
+              <>
+                <ShieldCheck className="w-6 h-6" aria-hidden="true" />
+                <span>Start Safety Mode</span>
+              </>
+            )}
+          </Button>
+
+          {onTriggerSOS && (
+            <Button
+              type="button"
+              variant="danger"
+              size="lg"
+              fullWidth
+              onClick={onTriggerSOS}
+              className="min-h-[60px] text-base sm:text-lg font-bold tracking-wide shadow-editorial"
+            >
+              <Radio className="w-6 h-6 animate-pulse" aria-hidden="true" />
+              <span>URGENT SOS</span>
+            </Button>
+          )}
+        </div>
+
+        {/* Active Monitoring Strip */}
         {isActive && (
-          <div className="pt-gutter-lg border-t border-light-outline-variant grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
-            {/* Session Duration Timer */}
-            <div className="rounded-md bg-light-surface border border-light-outline-variant p-gutter-md flex items-center justify-between gap-gutter-sm">
-              <div className="flex flex-col gap-0.5">
+          <div className="pt-3 border-t-2 border-[#1E1E1E]/15 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-xl bg-white border-2 border-[#1E1E1E] shadow-editorial-sm px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex flex-col">
                 <span className="font-body text-label-sm text-light-on-surface-variant">
-                  Session Duration
+                  Duration
                 </span>
-                <span className="font-mono text-mono-lg text-light-on-surface tabular-nums">
+                <span className="font-mono text-title-lg font-bold text-[#1E1E1E] tabular-nums">
                   {formatSessionDuration(elapsedSeconds)}
                 </span>
               </div>
-              <span className="w-9 h-9 rounded-md bg-success-tint text-on-success-tint flex items-center justify-center">
-                <Clock className="w-4 h-4" aria-hidden="true" />
-              </span>
+              <Clock className="w-5 h-5 text-[#1E1E1E]" aria-hidden="true" />
             </div>
 
-            {/* Microphone Monitoring (MOCK) */}
-            <div className="rounded-md bg-light-surface border border-light-outline-variant p-gutter-md flex items-center gap-gutter-sm">
-              <span className="w-9 h-9 rounded-md bg-success-tint text-on-success-tint flex items-center justify-center shrink-0">
-                <Mic className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <div className="flex flex-col gap-0.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-body text-label-md text-light-on-surface">
-                    {voiceMonitoring.label}
-                  </span>
-                  {voiceMonitoring.isMock && (
-                    <span className="px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-mono text-label-sm">
-                      MOCK
-                    </span>
-                  )}
-                </div>
-                <span className="font-body text-label-sm text-on-success-tint">
+            <div className="rounded-xl bg-white border-2 border-[#1E1E1E] shadow-editorial-sm px-3.5 py-2.5 flex items-center gap-2.5">
+              <Mic className="w-5 h-5 text-[#1E1E1E] shrink-0" aria-hidden="true" />
+              <div className="flex flex-col">
+                <span className="font-body text-label-sm font-bold text-[#1E1E1E]">
+                  {voiceMonitoring.label}
+                </span>
+                <span className="font-body text-[12px] text-on-success-tint">
                   {voiceMonitoring.detail}
                 </span>
               </div>
             </div>
 
-            {/* Location Monitoring (MOCK) */}
-            <div className="rounded-md bg-light-surface border border-light-outline-variant p-gutter-md flex items-center gap-gutter-sm">
-              <span className="w-9 h-9 rounded-md bg-success-tint text-on-success-tint flex items-center justify-center shrink-0">
-                <MapPin className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <div className="flex flex-col gap-0.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-body text-label-md text-light-on-surface">
-                    {locationMonitoring.label}
-                  </span>
-                  {locationMonitoring.isMock && (
-                    <span className="px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-mono text-label-sm">
-                      MOCK
-                    </span>
-                  )}
-                </div>
-                <span className="font-body text-label-sm text-on-success-tint">
+            <div className="rounded-xl bg-white border-2 border-[#1E1E1E] shadow-editorial-sm px-3.5 py-2.5 flex items-center gap-2.5">
+              <MapPin className="w-5 h-5 text-[#1E1E1E] shrink-0" aria-hidden="true" />
+              <div className="flex flex-col">
+                <span className="font-body text-label-sm font-bold text-[#1E1E1E]">
+                  {locationMonitoring.label}
+                </span>
+                <span className="font-body text-[12px] text-on-success-tint">
                   {locationMonitoring.detail}
                 </span>
               </div>

@@ -91,7 +91,7 @@ export function DiscreetSafetyCheckModal({
       aria-labelledby="safety-check-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm animate-in fade-in duration-200"
     >
-      <div className="w-full max-w-md rounded-lg bg-light-surface border-2 border-pineapple-yellow shadow-2xl p-gutter-lg flex flex-col gap-gutter-md">
+      <div className="w-full max-w-md rounded-2xl bg-[#FCFBF7] border-2 border-[#1E1E1E] shadow-editorial-lg p-gutter-lg flex flex-col gap-gutter-md">
         {/* Subtle, Non-Alarming Header */}
         <div className="flex items-start justify-between gap-gutter-sm">
           <div className="flex items-center gap-2">

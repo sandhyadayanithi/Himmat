@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@600;700&family=Instrument+Sans:wght@400;500;600;700&family=Red+Hat+Mono:wght@500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Instrument+Sans:wght@400;500;600;700&family=Red+Hat+Mono:wght@500;600&display=swap');
 @import 'leaflet/dist/leaflet.css';
 
 @tailwind base;
@@ -8,7 +8,29 @@
 @layer base {
   html,
   body {
-    background-color: #ffffff;
-    color: #242424;
+    background-color: #FCFBF7;
+    color: #1E1E1E;
+  }
+}
+
+@layer utilities {
+  .bg-paper-grid {
+    background-color: #FCFBF7;
+    background-image:
+      linear-gradient(to right, rgba(30, 30, 30, 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(30, 30, 30, 0.045) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+
+  .shadow-editorial {
+    box-shadow: 4px 4px 0px #1E1E1E;
+  }
+
+  .shadow-editorial-sm {
+    box-shadow: 2px 2px 0px #1E1E1E;
+  }
+
+  .shadow-editorial-lg {
+    box-shadow: 6px 6px 0px #1E1E1E;
   }
 }

@@ -12,7 +12,7 @@ interface SidebarProps {
 
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard' },
-  { href: '/contacts', label: 'Emergency Contacts' },
+  { href: '/contacts', label: 'Trusted Contacts' },
   { href: '/profile', label: 'Profile' },
 ];
 
@@ -22,9 +22,9 @@ export function Sidebar({ onClose, onLogout }: SidebarProps) {
   return (
     <nav
       aria-label="Mobile navigation"
-      className="md:hidden border-t border-light-outline-variant bg-light-surface px-gutter-md py-gutter-md"
+      className="md:hidden border-t-2 border-[#1E1E1E] bg-[#FCFBF7] px-gutter-md py-gutter-md"
     >
-      <div className="flex flex-col gap-gutter-xs">
+      <div className="flex flex-col gap-2">
         {NAV_ITEMS.map((item) => {
           const isActive = pathname === item.href;
           return (
@@ -33,10 +33,10 @@ export function Sidebar({ onClose, onLogout }: SidebarProps) {
               href={item.href}
               onClick={onClose}
               aria-current={isActive ? 'page' : undefined}
-              className={`px-3 py-2 rounded-md font-body ${
+              className={`px-3.5 py-2.5 rounded-lg font-body ${
                 isActive
-                  ? 'bg-light-primary-container text-light-on-primary-container text-label-lg'
-                  : 'text-light-on-surface-variant hover:bg-light-surface-container-low text-label-md'
+                  ? 'bg-pastel-butter border-2 border-[#1E1E1E] shadow-editorial-sm text-[#1E1E1E] text-label-lg font-semibold'
+                  : 'text-light-on-surface-variant hover:bg-light-surface-container text-label-md'
               }`}
             >
               {item.label}
@@ -47,9 +47,9 @@ export function Sidebar({ onClose, onLogout }: SidebarProps) {
         <button
           type="button"
           onClick={onLogout}
-          className="flex items-center gap-2 px-3 py-2 rounded-md text-light-on-surface hover:bg-light-surface-container-low font-body text-label-md border-t border-light-outline-variant mt-gutter-xs pt-gutter-sm text-left cursor-pointer"
+          className="flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-[#1E1E1E] hover:bg-light-surface-container font-body text-label-md font-semibold border-t-2 border-light-outline-variant mt-1 pt-3 text-left cursor-pointer"
         >
-          <LogOut className="w-4 h-4 text-light-on-surface-variant" aria-hidden="true" />
+          <LogOut className="w-4 h-4" aria-hidden="true" />
           <span>Logout</span>
         </button>
       </div>

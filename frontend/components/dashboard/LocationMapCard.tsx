@@ -1,27 +1,35 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  Compass,
-  Crosshair,
+  AlertTriangle,
+  Loader2,
   MapPin,
   Navigation,
   RefreshCw,
   ShieldAlert,
-  Zap,
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { SafetyMap } from '@/components/map/SafetyMap';
 import type { LocationTelemetry, PermissionStatusState } from '@/types/hershield';
 
+export type GpsStatusState = 'idle' | 'acquiring' | 'active' | 'error';
+
 interface LocationMapCardProps {
   location: LocationTelemetry | null;
   trail: LocationTelemetry[];
   permissionState: PermissionStatusState;
   isTracking: boolean;
+  gpsStatus?: GpsStatusState;
+  gpsError?: string | null;
+  identifiedAddress?: string | null;
+  addressUpdatedAt?: string | null;
+  isGeocoding?: boolean;
+  geocodingError?: string | null;
   onRefreshLocation: () => void;
   onRequestPermission: () => void;
+  onRetryGeocoding?: () => void;
 }
 
 export function LocationMapCard({
@@ -29,24 +37,74 @@ export function LocationMapCard({
   trail,
   permissionState,
   isTracking,
+  gpsStatus = 'idle',
+  gpsError = null,
+  identifiedAddress = null,
+  addressUpdatedAt = null,
+  isGeocoding = false,
+  geocodingError = null,
   onRefreshLocation,
   onRequestPermission,
+  onRetryGeocoding,
 }: LocationMapCardProps) {
   const [mapZoom, setMapZoom] = useState<number>(16);
+  const [formattedFixTime, setFormattedFixTime] = useState<string>('');
+  const [formattedAddressTime, setFormattedAddressTime] = useState<string>('');
 
-  // Telemetry formatting
-  const lat = location?.latitude ?? 28.6139;
-  const lng = location?.longitude ?? 77.2090;
-  const accuracy = Math.round(location?.accuracy ?? 15);
-  const speed = location?.speed ? (location.speed * 3.6).toFixed(1) : '0.0';
-  const heading = location?.heading ? `${Math.round(location.heading)}°` : 'N/A';
+  useEffect(() => {
+    if (location?.timestamp) {
+      try {
+        setFormattedFixTime(new Date(location.timestamp).toLocaleTimeString());
+      } catch {
+        setFormattedFixTime('Fix acquired');
+      }
+    } else {
+      setFormattedFixTime('Awaiting fix');
+    }
+  }, [location?.timestamp]);
+
+  useEffect(() => {
+    if (addressUpdatedAt) {
+      try {
+        setFormattedAddressTime(new Date(addressUpdatedAt).toLocaleTimeString());
+      } catch {
+        setFormattedAddressTime('');
+      }
+    } else {
+      setFormattedAddressTime('');
+    }
+  }, [addressUpdatedAt]);
+
+  const hasValidLocation =
+    location !== null &&
+    Number.isFinite(location.latitude) &&
+    Number.isFinite(location.longitude);
+
+  const lat = hasValidLocation ? location.latitude : null;
+  const lng = hasValidLocation ? location.longitude : null;
+  const accuracy = hasValidLocation ? Math.round(location.accuracy ?? 0) : null;
+  const isLowAccuracy = accuracy !== null && accuracy > 100;
+  const speed =
+    hasValidLocation && location.speed !== null && location.speed !== undefined
+      ? (location.speed * 3.6).toFixed(1)
+      : hasValidLocation
+      ? '0.0'
+      : '--';
+
+  const statusLabel = isTracking
+    ? 'LIVE TRACKING'
+    : gpsStatus === 'acquiring'
+    ? 'ACQUIRING GPS'
+    : gpsStatus === 'error'
+    ? 'GPS ISSUE'
+    : 'IDLE';
 
   return (
     <Card variant="outlined" className="p-gutter-lg flex flex-col gap-gutter-md">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-gutter-sm">
         <div className="flex items-center gap-gutter-sm">
-          <span className="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center">
+          <span className="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center shrink-0">
             <MapPin className="w-4 h-4" aria-hidden="true" />
           </span>
           <div>
@@ -59,17 +117,22 @@ export function LocationMapCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {permissionState === 'granted' && (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={onRefreshLocation}
-              title="Ping GPS Coordinates"
+              disabled={gpsStatus === 'acquiring'}
+              title="Refresh GPS Coordinates"
             >
-              <RefreshCw className="w-3.5 h-3.5 mr-1" />
-              <span className="text-label-sm">Ping</span>
+              <RefreshCw
+                className={`w-3.5 h-3.5 mr-1 ${gpsStatus === 'acquiring' ? 'animate-spin' : ''}`}
+              />
+              <span className="text-label-sm">
+                {isTracking ? 'Refresh' : 'Start Live GPS'}
+              </span>
             </Button>
           )}
 
@@ -77,28 +140,36 @@ export function LocationMapCard({
             className={`inline-flex items-center px-2 py-0.5 rounded-full text-label-sm font-mono ${
               isTracking
                 ? 'bg-success-tint text-on-success-tint'
+                : gpsStatus === 'error'
+                ? 'bg-danger-tint text-danger'
                 : 'bg-light-surface-container text-light-on-surface-variant'
             }`}
           >
             <span
               className={`w-1.5 h-1.5 rounded-full mr-1.5 ${
-                isTracking ? 'bg-success animate-pulse' : 'bg-light-outline'
+                isTracking
+                  ? 'bg-success animate-pulse'
+                  : gpsStatus === 'acquiring'
+                  ? 'bg-pineapple-yellow animate-pulse'
+                  : gpsStatus === 'error'
+                  ? 'bg-danger'
+                  : 'bg-light-outline'
               }`}
             />
-            {isTracking ? 'TRACKING' : 'IDLE'}
+            {statusLabel}
           </span>
         </div>
       </div>
 
-      {/* Permission Denied / Blocked State */}
+      {/* Permission Denied / Unsupported State */}
       {permissionState === 'denied' && (
         <div className="rounded-md bg-danger-tint border border-danger/20 p-gutter-md flex items-start gap-gutter-sm">
           <ShieldAlert className="w-5 h-5 text-danger shrink-0 mt-0.5" />
           <div className="flex flex-col gap-1 text-on-danger">
             <h4 className="font-title text-label-lg font-semibold">Location Access Denied</h4>
             <p className="font-body text-label-sm opacity-90">
-              HERShield requires Geolocation access to broadcast your exact location in emergencies.
-              Please enable location in your browser site permissions.
+              HERShield requires Geolocation access to activate Safety Mode and attach your live
+              coordinates in emergencies. Please allow location in your browser site settings.
             </p>
             <button
               type="button"
@@ -107,6 +178,19 @@ export function LocationMapCard({
             >
               Retry Location Permission
             </button>
+          </div>
+        </div>
+      )}
+
+      {permissionState === 'unsupported' && (
+        <div className="rounded-md bg-danger-tint border border-danger/20 p-gutter-md flex items-start gap-gutter-sm">
+          <ShieldAlert className="w-5 h-5 text-danger shrink-0 mt-0.5" />
+          <div className="flex flex-col gap-1 text-on-danger">
+            <h4 className="font-title text-label-lg font-semibold">Geolocation Unsupported</h4>
+            <p className="font-body text-label-sm opacity-90">
+              Your current browser or context does not support GPS Geolocation. Manual SOS remains
+              available without GPS coordinates.
+            </p>
           </div>
         </div>
       )}
@@ -121,7 +205,7 @@ export function LocationMapCard({
                 Location Consent Required
               </span>
               <span className="font-body text-label-sm text-light-on-surface-variant">
-                Enable live GPS tracking to allow real-time location sharing during safety mode.
+                Enable live GPS tracking to view your position on the map and activate Safety Mode.
               </span>
             </div>
           </div>
@@ -137,34 +221,112 @@ export function LocationMapCard({
         </div>
       )}
 
-      {/* Interactive OpenStreetMap Viewport */}
-      <div className="relative w-full h-64 sm:h-72 rounded-md overflow-hidden bg-light-surface-container-low border border-light-outline-variant">
-        <SafetyMap
-          location={location}
-          trail={trail}
-          zoom={mapZoom}
-          className="w-full h-full"
-        />
-
-        {/* Map Control Overlay */}
-        <div className="absolute top-2 right-2 z-[1000] flex flex-col gap-1">
+      {/* GPS Error Banner (non-destructive: preserves last known location if available) */}
+      {gpsError && permissionState !== 'denied' && permissionState !== 'unsupported' && (
+        <div className="rounded-md bg-pineapple-yellow/15 border border-pineapple-yellow/40 px-gutter-md py-2.5 flex items-center justify-between gap-gutter-sm">
+          <div className="flex items-center gap-2 text-light-on-primary-container">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span className="font-body text-label-sm">
+              {gpsError}
+              {hasValidLocation ? ' Showing last known location.' : ''}
+            </span>
+          </div>
           <button
             type="button"
-            onClick={() => setMapZoom((prev) => Math.min(prev + 1, 19))}
-            title="Zoom In"
-            className="w-8 h-8 rounded bg-white/90 backdrop-blur-sm border border-light-outline-variant text-light-on-surface font-bold text-sm shadow-sm flex items-center justify-center hover:bg-white cursor-pointer"
+            onClick={onRefreshLocation}
+            className="font-body text-label-sm font-semibold text-light-on-primary-container underline cursor-pointer shrink-0"
           >
-            +
-          </button>
-          <button
-            type="button"
-            onClick={() => setMapZoom((prev) => Math.max(prev - 1, 10))}
-            title="Zoom Out"
-            className="w-8 h-8 rounded bg-white/90 backdrop-blur-sm border border-light-outline-variant text-light-on-surface font-bold text-sm shadow-sm flex items-center justify-center hover:bg-white cursor-pointer"
-          >
-            -
+            Retry GPS
           </button>
         </div>
+      )}
+
+      {/* Low Accuracy Warning */}
+      {isLowAccuracy && (
+        <div className="rounded-md bg-pineapple-yellow/15 border border-pineapple-yellow/40 px-gutter-md py-2 flex items-center gap-2 text-light-on-primary-container">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span className="font-body text-label-sm">
+            Low GPS accuracy (±{accuracy}m). Move toward an open area or window for a more precise
+            fix.
+          </span>
+        </div>
+      )}
+
+      {/* Interactive OpenStreetMap Viewport (or Placeholder when no location exists) */}
+      <div className="relative w-full h-64 sm:h-72 rounded-md overflow-hidden bg-light-surface-container-low border border-light-outline-variant">
+        {hasValidLocation ? (
+          <>
+            <SafetyMap
+              location={location}
+              trail={trail}
+              zoom={mapZoom}
+              className="w-full h-full"
+            />
+
+            {/* Map Control Overlay */}
+            <div className="absolute top-2 right-2 z-[1000] flex flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => setMapZoom((prev) => Math.min(prev + 1, 19))}
+                title="Zoom In"
+                className="w-8 h-8 rounded bg-white/90 backdrop-blur-sm border border-light-outline-variant text-light-on-surface font-bold text-sm shadow-sm flex items-center justify-center hover:bg-white cursor-pointer"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapZoom((prev) => Math.max(prev - 1, 10))}
+                title="Zoom Out"
+                className="w-8 h-8 rounded bg-white/90 backdrop-blur-sm border border-light-outline-variant text-light-on-surface font-bold text-sm shadow-sm flex items-center justify-center hover:bg-white cursor-pointer"
+              >
+                -
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center text-center p-gutter-lg gap-3">
+            {gpsStatus === 'acquiring' ? (
+              <>
+                <Loader2 className="w-7 h-7 animate-spin text-pineapple-yellow" />
+                <div className="flex flex-col gap-0.5">
+                  <span className="font-title text-label-lg text-light-on-surface font-semibold">
+                    Acquiring GPS Coordinates...
+                  </span>
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Waiting for a valid location fix from your device.
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="w-11 h-11 rounded-full bg-light-surface-container flex items-center justify-center text-light-on-surface-variant">
+                  <MapPin className="w-5 h-5" />
+                </span>
+                <div className="flex flex-col gap-1 max-w-sm">
+                  <span className="font-title text-label-lg text-light-on-surface font-semibold">
+                    {permissionState === 'denied'
+                      ? 'Map Unavailable — Location Blocked'
+                      : 'Enable Location to View Live Map'}
+                  </span>
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    HERShield does not use simulated coordinates. Grant location access to display
+                    your real-time position.
+                  </span>
+                </div>
+                {permissionState !== 'unsupported' && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={onRequestPermission}
+                  >
+                    {permissionState === 'denied' ? 'Retry Permission' : 'Enable Location'}
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Coordinates and Telemetry Strip */}
@@ -174,7 +336,7 @@ export function LocationMapCard({
             Latitude
           </span>
           <span className="font-mono text-mono-sm text-light-on-surface font-medium">
-            {lat.toFixed(5)}
+            {lat !== null ? lat.toFixed(5) : '--'}
           </span>
         </div>
         <div className="p-2 rounded-md bg-light-surface-container-low border border-light-outline-variant">
@@ -182,7 +344,7 @@ export function LocationMapCard({
             Longitude
           </span>
           <span className="font-mono text-mono-sm text-light-on-surface font-medium">
-            {lng.toFixed(5)}
+            {lng !== null ? lng.toFixed(5) : '--'}
           </span>
         </div>
         <div className="p-2 rounded-md bg-light-surface-container-low border border-light-outline-variant">
@@ -190,36 +352,104 @@ export function LocationMapCard({
             Speed
           </span>
           <span className="font-mono text-mono-sm text-light-on-surface font-medium">
-            {speed} km/h
+            {speed === '--' ? '--' : `${speed} km/h`}
           </span>
         </div>
         <div className="p-2 rounded-md bg-light-surface-container-low border border-light-outline-variant">
           <span className="block font-body text-[11px] text-light-on-surface-variant">
             GPS Accuracy
           </span>
-          <span className="font-mono text-mono-sm text-light-on-surface font-medium">
-            ±{accuracy}m
+          <span
+            className={`font-mono text-mono-sm font-medium ${
+              isLowAccuracy ? 'text-danger' : 'text-light-on-surface'
+            }`}
+          >
+            {accuracy !== null ? `±${accuracy}m` : '--'}
           </span>
         </div>
+      </div>
+
+      {/* Current Identified Location (Reverse Geocoded Address) */}
+      <div className="p-gutter-md rounded-md bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-title text-label-md font-semibold text-light-on-surface flex items-center gap-1.5">
+            <Navigation className="w-3.5 h-3.5 text-light-on-surface-variant" />
+            Current Identified Location
+          </span>
+
+          {formattedAddressTime && (
+            <span
+              className="font-mono text-[11px] text-light-on-surface-variant"
+              suppressHydrationWarning
+            >
+              Updated {formattedAddressTime}
+            </span>
+          )}
+        </div>
+
+        {!hasValidLocation ? (
+          <p className="font-body text-label-sm text-light-on-surface-variant">
+            Waiting for valid GPS coordinates to identify readable address.
+          </p>
+        ) : isGeocoding && !identifiedAddress ? (
+          <div className="flex items-center gap-2 font-body text-label-sm text-light-on-surface-variant">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-pineapple-yellow" />
+            <span>Identifying readable street address...</span>
+          </div>
+        ) : identifiedAddress ? (
+          <div className="flex flex-col gap-1">
+            <p className="font-body text-body-md text-light-on-surface leading-snug">
+              {identifiedAddress}
+            </p>
+            {isGeocoding && (
+              <span className="inline-flex items-center gap-1 font-body text-[11px] text-light-on-surface-variant">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Updating address for new position...
+              </span>
+            )}
+            {geocodingError && (
+              <span className="font-body text-[11px] text-light-on-surface-variant">
+                ({geocodingError} — showing last identified address)
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span className="font-body text-label-sm text-light-on-surface-variant">
+              {geocodingError || 'Address lookup unavailable — GPS coordinates remain active.'}
+            </span>
+            {onRetryGeocoding && (
+              <button
+                type="button"
+                onClick={onRetryGeocoding}
+                className="font-body text-label-sm font-semibold text-light-on-surface underline hover:opacity-80 cursor-pointer self-start sm:self-auto"
+              >
+                Retry Lookup
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Location Footer: Timestamp & External OpenStreetMap Link */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] font-body text-light-on-surface-variant pt-1 border-t border-light-outline-variant">
         <span>
           Latest GPS fix:{' '}
-          <span className="font-mono text-light-on-surface">
-            {location?.timestamp ? new Date(location.timestamp).toLocaleTimeString() : 'Awaiting fix'}
+          <span className="font-mono text-light-on-surface" suppressHydrationWarning>
+            {formattedFixTime || (hasValidLocation ? 'Fix acquired' : 'Awaiting fix')}
           </span>{' '}
-          (Sharing: {isTracking ? 'Active' : 'Standby'})
+          (Tracking: {isTracking ? 'Live' : 'Standby'})
         </span>
-        <a
-          href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-pineapple-yellow font-medium hover:underline inline-flex items-center gap-1 self-start sm:self-auto"
-        >
-          View on OpenStreetMap ↗
-        </a>
+        {lat !== null && lng !== null && (
+          <a
+            href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-pineapple-yellow font-medium hover:underline inline-flex items-center gap-1 self-start sm:self-auto"
+          >
+            View on OpenStreetMap ↗
+          </a>
+        )}
       </div>
     </Card>
   );

@@ -70,8 +70,14 @@ export default function OpenStreetMap({
     process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ||
     '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
 
-  const lat = location?.latitude ?? 28.6139;
-  const lng = location?.longitude ?? 77.2090;
+  const hasLocation =
+    location !== null &&
+    Number.isFinite(location.latitude) &&
+    Number.isFinite(location.longitude);
+
+  const lat = hasLocation ? location.latitude : 20;
+  const lng = hasLocation ? location.longitude : 0;
+  const effectiveZoom = hasLocation ? zoom : 2;
   const accuracy = Math.max(location?.accuracy ?? 15, 5);
   const center: [number, number] = [lat, lng];
 
@@ -103,20 +109,20 @@ export default function OpenStreetMap({
     <div className={`relative overflow-hidden ${className}`}>
       <MapContainer
         center={center}
-        zoom={zoom}
+        zoom={effectiveZoom}
         scrollWheelZoom={interactive}
         dragging={interactive}
         zoomControl={false}
         attributionControl={false}
         style={{ width: '100%', height: '100%', minHeight: '100%' }}
       >
-        <MapRecenter center={center} zoom={zoom} />
+        <MapRecenter center={center} zoom={effectiveZoom} />
 
         {/* Tile Layer with fallback attribution */}
         <TileLayer url={tileUrl} maxZoom={19} />
 
         {/* Accuracy Radius Indicator */}
-        {location && (
+        {hasLocation && (
           <Circle
             center={center}
             radius={accuracy}
@@ -144,19 +150,21 @@ export default function OpenStreetMap({
         )}
 
         {/* User Location Marker with Popup */}
-        <Marker position={center} icon={userMarkerIcon}>
-          <Popup className="hershield-popup">
-            <div className="text-xs p-1 font-sans">
-              <strong className="block text-sm text-gray-900 font-bold mb-1">
-                Your Current Location
-              </strong>
-              <div className="text-gray-700 font-mono">
-                Lat: {lat.toFixed(5)} | Lng: {lng.toFixed(5)}
+        {hasLocation && (
+          <Marker position={center} icon={userMarkerIcon}>
+            <Popup className="hershield-popup">
+              <div className="text-xs p-1 font-sans">
+                <strong className="block text-sm text-gray-900 font-bold mb-1">
+                  Your Current Location
+                </strong>
+                <div className="text-gray-700 font-mono">
+                  Lat: {lat.toFixed(5)} | Lng: {lng.toFixed(5)}
+                </div>
+                <div className="text-gray-500 mt-1">Accuracy: ±{Math.round(accuracy)}m</div>
               </div>
-              <div className="text-gray-500 mt-1">Accuracy: ±{Math.round(accuracy)}m</div>
-            </div>
-          </Popup>
-        </Marker>
+            </Popup>
+          </Marker>
+        )}
       </MapContainer>
 
       {/* Discreet OpenStreetMap Attribution Badge */}

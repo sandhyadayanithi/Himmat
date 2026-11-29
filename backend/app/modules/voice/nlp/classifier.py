@@ -102,6 +102,7 @@ class IndicBERTClassifier:
         self._model = None
         self._encoder = None
         self._prototype_embeddings = None
+        self._mean_embedding = None
         self._mock_fallback = MockDistressClassifier()
 
     _CATEGORY_PROTOTYPES = {
@@ -154,9 +155,15 @@ class IndicBERTClassifier:
     }
 
     def _mean_pool(self, last_hidden_state, attention_mask):
-        """Mean-pool token embeddings using the attention mask."""
+        """Mean-pool token embeddings excluding [CLS]/[SEP] special tokens."""
         import torch
-        mask_expanded = attention_mask.unsqueeze(-1).expand(last_hidden_state.size()).float()
+        mask = attention_mask.clone()
+        lengths = mask.sum(dim=1)
+        for i, length in enumerate(lengths):
+            if length > 2:
+                mask[i, 0] = 0
+                mask[i, length - 1] = 0
+        mask_expanded = mask.unsqueeze(-1).expand(last_hidden_state.size()).float()
         sum_embeddings = torch.sum(last_hidden_state * mask_expanded, dim=1)
         sum_mask = torch.clamp(mask_expanded.sum(dim=1), min=1e-9)
         pooled = sum_embeddings / sum_mask
@@ -204,12 +211,12 @@ class IndicBERTClassifier:
                 logger.warning(f"IndicBERT model initialization notice: {e}")
 
     def _build_prototype_embeddings(self):
-        """Precompute normalized IndicBERT embeddings for contextual category prototypes."""
+        """Precompute mean-centered normalized IndicBERT embeddings for contextual prototypes."""
         if self._encoder is None or self._tokenizer is None:
             return
         import torch
 
-        proto_map = {}
+        raw_map = {}
         with torch.no_grad():
             for cat, examples in self._CATEGORY_PROTOTYPES.items():
                 encoded = self._tokenizer(
@@ -220,8 +227,15 @@ class IndicBERTClassifier:
                     return_tensors="pt",
                 )
                 outputs = self._encoder(**encoded)
-                proto_map[cat] = self._mean_pool(outputs.last_hidden_state, encoded["attention_mask"])
-        self._prototype_embeddings = proto_map
+                raw_map[cat] = self._mean_pool(outputs.last_hidden_state, encoded["attention_mask"])
+
+        # Subtract global mean vector to remove anisotropic common-mode bias in ALBERT
+        all_vecs = torch.cat(list(raw_map.values()), dim=0)
+        self._mean_embedding = all_vecs.mean(dim=0, keepdim=True)
+        self._prototype_embeddings = {
+            cat: torch.nn.functional.normalize(vecs - self._mean_embedding, p=2, dim=1)
+            for cat, vecs in raw_map.items()
+        }
 
     def classify(self, text: str) -> TextAnalysisSchema:
         """Classify transcription into context category."""
@@ -261,7 +275,7 @@ class IndicBERTClassifier:
             except Exception as e:
                 logger.error(f"Inference error in IndicBERT fine-tuned model: {e}")
 
-        # Real-time IndicBERT contextual embedding similarity (experimental, no fabricated distress_score)
+        # Real-time IndicBERT mean-centered contextual embedding similarity (experimental)
         if self._encoder is not None and self._tokenizer is not None and self._prototype_embeddings:
             try:
                 import torch
@@ -274,6 +288,10 @@ class IndicBERTClassifier:
                 with torch.no_grad():
                     outputs = self._encoder(**inputs)
                     text_emb = self._mean_pool(outputs.last_hidden_state, inputs["attention_mask"])
+                    if self._mean_embedding is not None:
+                        text_emb = torch.nn.functional.normalize(
+                            text_emb - self._mean_embedding, p=2, dim=1
+                        )
 
                     cat_names = list(self._prototype_embeddings.keys())
                     scores = []
@@ -281,11 +299,17 @@ class IndicBERTClassifier:
                         sims = torch.matmul(text_emb, self._prototype_embeddings[cat].T)
                         scores.append(torch.max(sims).item())
 
-                    score_tensor = torch.tensor(scores) * 10.0
+                    score_tensor = torch.tensor(scores) * 6.0
                     probs = torch.softmax(score_tensor, dim=0)
-                    top_idx = int(torch.argmax(probs).item())
+                    sorted_probs, sorted_indices = torch.sort(probs, descending=True)
+                    top_idx = int(sorted_indices[0].item())
+                    confidence = float(sorted_probs[0].item())
+                    margin = float(sorted_probs[0].item() - sorted_probs[1].item()) if len(sorted_probs) > 1 else 1.0
+
+                    # Guard against false positives on ambiguous/very short fragments
                     category = cat_names[top_idx]
-                    confidence = float(probs[top_idx].item())
+                    if margin < 0.04 and len(text.strip().split()) <= 2:
+                        category = "NORMAL_CONVERSATION"
 
                     return TextAnalysisSchema(
                         category=category,

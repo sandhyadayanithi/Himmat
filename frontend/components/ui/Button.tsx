@@ -11,19 +11,20 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-light-primary text-light-on-primary hover:bg-light-primary-hover shadow-sm',
+    'bg-pineapple-yellow text-[#1E1E1E] border-2 border-[#1E1E1E] shadow-editorial-sm hover:bg-light-primary-hover active:translate-x-[1px] active:translate-y-[1px] active:shadow-none',
   secondary:
-    'bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low',
-  danger: 'bg-danger text-light-surface hover:opacity-90 shadow-sm',
+    'bg-white text-[#1E1E1E] border-2 border-[#1E1E1E] shadow-editorial-sm hover:bg-light-surface-container-low active:translate-x-[1px] active:translate-y-[1px] active:shadow-none',
+  danger:
+    'bg-sos-coral text-white border-2 border-[#1E1E1E] shadow-editorial-sm hover:bg-[#d63b40] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none',
   ghost:
-    'bg-transparent text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low',
-  icon: 'bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low w-9 h-9 p-0',
+    'bg-transparent text-light-on-surface-variant hover:text-[#1E1E1E] hover:bg-light-surface-container',
+  icon: 'bg-white border-2 border-[#1E1E1E] text-[#1E1E1E] hover:bg-light-surface-container-low w-9 h-9 p-0 shadow-editorial-sm',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'px-3 py-1.5 text-label-md',
-  md: 'px-gutter-lg py-3 text-label-lg',
-  lg: 'px-gutter-xl py-3.5 text-label-lg',
+  sm: 'px-3.5 py-1.5 text-label-md font-semibold',
+  md: 'px-gutter-lg py-2.5 text-label-lg font-semibold',
+  lg: 'px-gutter-xl py-3.5 text-label-lg font-bold',
 };
 
 export function Button({
@@ -41,7 +42,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-gutter-sm rounded-md font-body transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-on-surface focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${VARIANT_CLASSES[variant]} ${sizeClass} ${widthClass} ${className}`}
+      className={`inline-flex items-center justify-center gap-gutter-sm rounded-lg font-body transition-all duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E1E1E] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none cursor-pointer ${VARIANT_CLASSES[variant]} ${sizeClass} ${widthClass} ${className}`}
       {...props}
     >
       {children}

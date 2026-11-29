@@ -25,8 +25,10 @@ export interface AcousticFeatures {
   mean_pitch: number | null;
   pitch_variation: number | null;
   rms_energy: number | null;
+  energy_variation?: number | null;
   zero_crossing_rate: number | null;
   speech_duration: number | null;
+  speech_activity_ratio?: number | null;
   spectral_centroid_mean?: number | null;
 }
 
