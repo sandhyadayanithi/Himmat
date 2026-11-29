@@ -531,6 +531,51 @@ export default function DashboardPage() {
     }
   };
 
+  const refreshDashboardStats = useCallback(async () => {
+    try {
+      const [me, apiSessions] = await Promise.all([
+        apiClient.getMe(),
+        apiClient.listSessions(),
+      ]);
+      const latestSession = apiSessions[0];
+      const lastCheckTime = latestSession?.ended_at || latestSession?.started_at;
+      const lastCheckLabel = lastCheckTime
+        ? new Date(lastCheckTime).toLocaleString('en-IN', {
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+          })
+        : 'No checks yet';
+
+      setStats([
+        {
+          id: 'sessions',
+          label: 'Safety Sessions',
+          value: `${me.total_sessions} total ${me.total_sessions === 1 ? 'session' : 'sessions'}`,
+          icon: 'shield',
+          tone: 'primary',
+        },
+        {
+          id: 'contacts',
+          label: 'Emergency Contacts',
+          value: `${me.contacts_count} trusted ${me.contacts_count === 1 ? 'contact' : 'contacts'}`,
+          icon: 'users',
+          tone: 'secondary',
+        },
+        {
+          id: 'last-check',
+          label: 'Last Safety Check',
+          value: lastCheckLabel,
+          icon: 'check',
+          tone: 'success',
+        },
+      ]);
+    } catch {
+      // Keep existing stats if backend is unreachable
+    }
+  }, []);
+
   // Toggle Safety Mode (combining D1 session persistence and D3 location & risk)
   const handleToggleSafetyMode = async () => {
     if (safetyStatus === 'inactive') {
@@ -549,6 +594,7 @@ export default function DashboardPage() {
         const created = await apiClient.createSession(false);
         const activated = await apiClient.updateSession(created.session_id, 'active');
         sessionId = activated.session_id;
+        await refreshDashboardStats();
       } catch {
         // Fallback to local session ID when offline
       }
@@ -570,6 +616,7 @@ export default function DashboardPage() {
       if (activeSessionId && !activeSessionId.startsWith('session_')) {
         try {
           await apiClient.updateSession(activeSessionId, 'stopped');
+          await refreshDashboardStats();
         } catch {
           // Proceed with local stop
         }
