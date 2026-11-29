@@ -31,16 +31,16 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application startup and shutdown lifecycle."""
-    logger.info("Initializing HerShield database schema...")
+    logger.info("Initializing Himmat database schema...")
     init_db()
     init_firebase_app()
-    logger.info("HerShield Safety Session, Risk & Alert Services ready.")
+    logger.info("Himmat Safety Session, Risk & Alert Services ready.")
     yield
-    logger.info("HerShield API shutdown complete.")
+    logger.info("Himmat API shutdown complete.")
 
 
 app = FastAPI(
-    title="HerShield Safety & Alert API",
+    title="Himmat Safety & Alert API",
     description="AI-powered women's safety PWA API: Safety Session, Multi-signal Risk Engine, Location Tracking, and Emergency Alert Dispatch.",
     version="1.0.0",
     lifespan=lifespan,
@@ -70,7 +70,7 @@ async def health_check() -> dict[str, object]:
     firebase_app = init_firebase_app()
     return {
         "status": "ok",
-        "service": "HerShield Safety & Alert API",
+        "service": "Himmat Safety & Alert API",
         "version": "1.0.0",
         "environment": settings.app_env,
         "database_configured": bool(settings.active_database_url),

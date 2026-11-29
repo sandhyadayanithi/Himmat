@@ -154,7 +154,7 @@ class AlertService:
             "latitude": str(latitude),
             "longitude": str(longitude),
         }
-        title = f"HERShield EMERGENCY ALERT: Immediate attention needed for user!"
+        title = f"Himmat EMERGENCY ALERT: Immediate attention needed for user!"
         body = f"High distress detected at GPS {latitude or 'unknown'}, {longitude or 'unknown'}. Source: {request.trigger_source}."
 
         for contact in contacts:
@@ -278,7 +278,7 @@ class AlertService:
         for notif in alert.notifications:
             notification_service.send_push(
                 target_token=notif.contact_target or f"mock_target_{notif.contact_id}",
-                title="HERShield Update: Alert Resolved",
+                title="Himmat Update: Alert Resolved",
                 body=f"Safety confirmed by user. Emergency alert {alert.id} has been marked safe.",
                 data={"alert_id": alert.id, "status": "RESOLVED"},
             )

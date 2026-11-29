@@ -34,7 +34,7 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   if (!event.data) return;
 
-  let title = 'HERShield Emergency Alert';
+  let title = 'Himmat Emergency Alert';
   let options = {
     body: 'Immediate safety attention required.',
     icon: '/icons/icon.svg',

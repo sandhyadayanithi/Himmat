@@ -91,7 +91,7 @@ class Settings(BaseSettings):
     # Bird SMS through Appwrite Messaging
     appwrite_bird_sms_provider_id: str = "YOUR_APPWRITE_BIRD_SMS_PROVIDER_ID_HERE"
     bird_api_key: Optional[str] = None
-    bird_sms_originator: str = "HERShield"
+    bird_sms_originator: str = "Himmat"
 
     # Optional Bird Email through Appwrite Messaging
     appwrite_bird_email_provider_id: Optional[str] = None

@@ -75,7 +75,7 @@ export default function ProfilePage() {
       const synced = createUserFromAuth(updated.email, updated.full_name);
       setUser(synced);
       saveMockSession(synced);
-      setStatusMessage('Profile saved to HERShield.');
+      setStatusMessage('Profile saved to Himmat.');
     } catch {
       const localUpdated = createUserFromAuth(user.email, fullName.trim());
       setUser(localUpdated);
@@ -104,7 +104,7 @@ export default function ProfilePage() {
             Your Profile
           </h1>
           <p className="font-body text-body-lg text-light-on-surface-variant">
-            Manage your account details and review HERShield PWA protection boundaries.
+            Manage your account details and review Himmat PWA protection boundaries.
           </p>
         </section>
 
@@ -191,7 +191,7 @@ export default function ProfilePage() {
               reloads.
             </p>
             <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-              HERShield never records audio indefinitely in the background. Voice monitoring is a
+              Himmat never records audio indefinitely in the background. Voice monitoring is a
               session-scoped interface for the voice module.
             </p>
           </Card>

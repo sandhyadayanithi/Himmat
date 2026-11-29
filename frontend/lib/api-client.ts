@@ -71,7 +71,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     });
   } catch {
     throw new Error(
-      `Cannot reach HERShield backend at ${API_BASE_URL}. Make sure FastAPI is running on port 8000.`
+      `Cannot reach Himmat backend at ${API_BASE_URL}. Make sure FastAPI is running on port 8000.`
     );
   }
 

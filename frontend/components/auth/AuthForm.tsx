@@ -223,7 +223,7 @@ export function AuthForm() {
         </h1>
         <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
           {isSignUp
-            ? 'Set up your HERShield account to stay protected.'
+            ? 'Set up your Himmat account to stay protected.'
             : 'Sign in to access your Safety Mode dashboard.'}
         </p>
       </div>

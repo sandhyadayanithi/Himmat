@@ -52,7 +52,7 @@ export function PermissionRecoveryBanner({
               {hasLocationIssue && hasNotificationIssue
                 ? 'Location tracking and push notifications are blocked. Emergency dispatch relies on these.'
                 : hasLocationIssue
-                ? 'Geolocation access is blocked. HERShield cannot broadcast your live coordinates to emergency contacts.'
+                ? 'Geolocation access is blocked. Himmat cannot broadcast your live coordinates to emergency contacts.'
                 : 'Push notifications are blocked. You might miss safety check prompts and emergency alerts.'}
             </p>
           </div>

@@ -1,6 +1,6 @@
 {
-  "name": "HERShield",
-  "short_name": "HERShield",
+  "name": "Himmat",
+  "short_name": "Himmat",
   "description": "Your safety. Your voice. Your shield. AI-powered women's safety Progressive Web Application.",
   "start_url": "/auth",
   "scope": "/",

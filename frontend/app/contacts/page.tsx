@@ -197,7 +197,7 @@ export default function ContactsPage() {
             Emergency Contacts
           </h1>
           <p className="font-body text-body-lg text-light-on-surface-variant">
-            Add and manage the trusted people HERShield can notify during an active safety session.
+            Add and manage the trusted people Himmat can notify during an active safety session.
           </p>
         </section>
 

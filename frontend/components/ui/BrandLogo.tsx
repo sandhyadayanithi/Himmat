@@ -41,7 +41,7 @@ export function BrandLogo({ size = 'md', showText = true }: BrandLogoProps) {
       </div>
       {showText && (
         <span className={`font-serif font-bold ${textSize} text-[#1E1E1E]`}>
-          HERShield
+          Himmat
         </span>
       )}
     </div>

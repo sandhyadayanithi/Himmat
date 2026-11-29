@@ -4,7 +4,7 @@ import { SafetyHeroIllustration } from '@/components/ui/EditorialIllustration';
 import { AuthForm } from '@/components/auth/AuthForm';
 
 export const metadata: Metadata = {
-  title: 'HERShield — Sign In',
+  title: 'Himmat — Sign In',
 };
 
 export default function AuthPage() {
@@ -31,7 +31,7 @@ export default function AuthPage() {
       {/* Subtle Footer */}
       <footer className="w-full max-w-md mx-auto text-center pb-gutter-md">
         <p className="font-body text-label-sm text-light-on-surface-variant">
-          HERShield · Calm, private safety protection
+          Himmat · Calm, private safety protection
         </p>
       </footer>
     </div>

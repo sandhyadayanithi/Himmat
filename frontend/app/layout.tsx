@@ -3,11 +3,11 @@ import { PwaRegister } from '@/components/pwa/PwaRegister';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'HERShield — Your safety. Your voice. Your shield.',
+  title: 'Himmat — Your safety. Your voice. Your shield.',
   description:
     'AI-powered women’s safety Progressive Web Application with calm, reliable Safety Mode protection.',
   manifest: '/manifest.json',
-  applicationName: 'HERShield',
+  applicationName: 'Himmat',
   icons: {
     icon: '/icons/icon.svg',
     apple: '/icons/icon.svg',

@@ -11,7 +11,7 @@ from app.services.notifications.bird_email import BirdEmailProvider
 logger = logging.getLogger("hershield.notifications.dispatcher")
 
 NOTIFICATION_DISCLAIMER = (
-    "HERShield dispatches alerts over best-effort network protocols (Appwrite Web Push, cellular SMS); "
+    "Himmat dispatches alerts over best-effort network protocols (Appwrite Web Push, cellular SMS); "
     "notifications are dispatched promptly but delivery is contingent on network coverage, carrier routing, "
     "and device connectivity, and is not guaranteed under all conditions."
 )
@@ -44,7 +44,7 @@ class NotificationDispatcher:
         """Send SMS alert via active SMS provider (Bird through Appwrite)."""
         return self.sms_provider.send_notification(
             target=phone_number,
-            title="[HERShield Alert]",
+            title="[Himmat Alert]",
             body=message,
             data=data,
         )
