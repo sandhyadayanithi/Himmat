@@ -6,17 +6,12 @@
  */
 
 import { getFirebaseIdToken } from '@/lib/firebase';
+import { getApiBaseUrl } from '@/lib/api-base-url';
 import type {
   EmergencyAlertItem,
   LocationTelemetry,
   RiskEvaluationResult,
 } from '@/types/hershield';
-
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL ||
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  'http://localhost:8000'
-).replace(/\/+$/, '');
 
 // D1 Models / Interfaces
 export interface ApiUser {
@@ -56,6 +51,7 @@ export interface ApiSession {
 }
 
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const apiBaseUrl = getApiBaseUrl();
   const token = await getFirebaseIdToken();
   const headers = new Headers(init.headers);
   headers.set('Content-Type', 'application/json');
@@ -65,13 +61,13 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(`${apiBaseUrl}${path}`, {
       ...init,
       headers,
     });
   } catch {
     throw new Error(
-      `Cannot reach Himmat backend at ${API_BASE_URL}. Make sure FastAPI is running on port 8000.`
+      `Cannot reach Himmat backend at ${apiBaseUrl}. Make sure FastAPI is running on port 8000.`
     );
   }
 
