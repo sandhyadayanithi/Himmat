@@ -14,7 +14,7 @@ export function getApiBaseUrl(): string {
     (isNativeAndroid ? process.env.NEXT_PUBLIC_ANDROID_API_URL : undefined) ||
     process.env.NEXT_PUBLIC_API_URL ||
     process.env.NEXT_PUBLIC_API_BASE_URL ||
-    'http://localhost:8000';
+    'https://himmat-zrbs.onrender.com';
 
   const cleaned = rawUrl.replace(/\/+$/, '');
 
