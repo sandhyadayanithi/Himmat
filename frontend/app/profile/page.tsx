@@ -8,6 +8,7 @@ import { Header } from '@/components/layout/Header';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { MOCK_USER } from '@/lib/mock-data';
+import { logoutUser } from '@/lib/auth-service';
 import {
   clearMockSession,
   createUserFromAuth,
@@ -111,10 +112,7 @@ export default function ProfilePage() {
   };
 
   const handleLogout = async () => {
-    await pushNotificationService.unsubscribe();
-    const auth = getFirebaseAuth();
-    if (auth) await signOut(auth).catch(() => undefined);
-    clearMockSession();
+    await logoutUser();
     await clearPersistedSession();
     router.push('/auth');
   };

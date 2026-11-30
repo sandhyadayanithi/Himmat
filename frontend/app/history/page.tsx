@@ -29,6 +29,7 @@ import {
   getMockSession,
   saveMockSession,
 } from '@/lib/auth-storage';
+import { logoutUser } from '@/lib/auth-service';
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient, type ApiSession } from '@/lib/api-client';
 import { clearPersistedSession, saveCachedStats } from '@/lib/session-db';
@@ -170,13 +171,8 @@ export default function SafetyHistoryPage() {
   }, [loadHistory]);
 
   const handleLogout = async () => {
-    await pushNotificationService.unsubscribe();
-    const auth = getFirebaseAuth();
-    if (auth) {
-      await signOut(auth).catch(() => undefined);
-    }
+    await logoutUser();
     await clearPersistedSession();
-    clearMockSession();
     router.push('/auth');
   };
 

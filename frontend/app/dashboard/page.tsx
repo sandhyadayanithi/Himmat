@@ -26,6 +26,7 @@ import {
   MOCK_STATS,
   MOCK_USER,
 } from '@/lib/mock-data';
+import { logoutUser } from '@/lib/auth-service';
 import {
   clearMockSession,
   createUserFromAuth,
@@ -1253,12 +1254,7 @@ export default function DashboardPage() {
   };
 
   const handleLogout = async () => {
-    await pushNotificationService.unsubscribe();
-    const auth = getFirebaseAuth();
-    if (auth) {
-      await signOut(auth).catch(() => undefined);
-    }
-    clearMockSession();
+    await logoutUser();
     await clearPersistedSession();
     router.push('/auth');
   };
