@@ -122,7 +122,7 @@ npm run build
 ## Project Structure
 
 ```text
-HerShield/
+Himmat/
 ├── frontend/
 │   ├── app/                  # Next.js 15 App Router (/auth, /dashboard, /contacts, /profile)
 │   ├── components/           # Shared UI, layout, map, and dashboard cards
