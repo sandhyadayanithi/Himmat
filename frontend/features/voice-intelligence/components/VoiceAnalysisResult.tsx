@@ -9,7 +9,12 @@ interface VoiceAnalysisResultProps {
   showTechnical?: boolean;
 }
 
-function toFriendlyContext(category?: string | null): {
+function toFriendlyContext(
+  category?: string | null,
+  rms?: number | null,
+  meanPitch?: number | null,
+  activityRatio?: number | null
+): {
   label: string;
   toneClass: string;
 } {
@@ -19,6 +24,18 @@ function toFriendlyContext(category?: string | null): {
   }
   if (normalized.includes('ASSERTIVE') || normalized.includes('BOUNDARY') || normalized.includes('CONFLICT')) {
     return { label: 'Assertive or tense tone', toneClass: 'bg-pastel-butter text-[#1E1E1E]' };
+  }
+  const hasAcousticStress =
+    (rms !== null && rms !== undefined && rms > 0.05) ||
+    (meanPitch !== null &&
+      meanPitch !== undefined &&
+      meanPitch > 235 &&
+      (activityRatio ?? 0) > 0.2);
+  if (hasAcousticStress) {
+    return { label: 'Elevated vocal stress', toneClass: 'bg-pastel-butter text-[#1E1E1E]' };
+  }
+  if (!normalized || normalized === 'UNKNOWN' || normalized === 'UNCLASSIFIED') {
+    return { label: 'Listening / No clear speech', toneClass: 'bg-light-surface-container text-light-on-surface-variant' };
   }
   return { label: 'Calm conversation', toneClass: 'bg-pastel-mint text-[#1E1E1E]' };
 }
@@ -32,7 +49,12 @@ export function VoiceAnalysisResult({
   const textAnalysis = response.text_analysis;
   const acousticAnalysis = response.acoustic_analysis;
   const rawCategory = textAnalysis?.category || response.context_category || 'UNCLASSIFIED';
-  const friendly = toFriendlyContext(rawCategory);
+  const friendly = toFriendlyContext(
+    rawCategory,
+    acousticAnalysis?.features?.rms_energy,
+    acousticAnalysis?.features?.mean_pitch,
+    acousticAnalysis?.features?.speech_activity_ratio
+  );
 
   if (!showTechnical) {
     return (

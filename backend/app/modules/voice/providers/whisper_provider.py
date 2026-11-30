@@ -63,10 +63,9 @@ class WhisperSTTProvider(BaseSTTProvider):
                 beam_size=2,
                 best_of=2,
                 temperature=0.0,
-                vad_filter=True,
-                vad_parameters={"min_silence_duration_ms": 300},
+                vad_filter=False,
                 condition_on_previous_text=False,
-                no_speech_threshold=0.6,
+                no_speech_threshold=0.65,
             )
 
             detected_lang = info.language or target_lang or "en"
@@ -86,10 +85,9 @@ class WhisperSTTProvider(BaseSTTProvider):
                     beam_size=2,
                     best_of=2,
                     temperature=0.0,
-                    vad_filter=True,
-                    vad_parameters={"min_silence_duration_ms": 300},
+                    vad_filter=False,
                     condition_on_previous_text=False,
-                    no_speech_threshold=0.6,
+                    no_speech_threshold=0.65,
                 )
                 detected_lang = best_supported
 

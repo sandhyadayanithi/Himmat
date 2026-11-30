@@ -884,25 +884,35 @@ export default function DashboardPage() {
           res.acoustic_distress_score ??
           Math.min(1.0, Math.max(0.0, rms * 8.0 + pitchBoost));
 
+        const hasTranscript = Boolean(res.transcript && res.transcript.trim());
         const d2Payload = {
           contract_version: '1.0',
           session_id: currSess,
           chunk_id: `chunk_${Date.now().toString(36)}`,
           timestamp: res.timestamp,
-          audio_duration_seconds: res.acoustic_analysis?.features?.speech_duration ?? 5.0,
+          audio_duration_seconds: res.acoustic_analysis?.features?.speech_duration ?? 3.5,
           processing_status: res.processing_status,
           transcription: {
-            status: res.transcript ? 'completed' : 'empty',
+            status: hasTranscript ? 'completed' : 'empty',
             transcript: res.transcript,
             detected_language: res.detected_language,
           },
-          text_analysis: {
-            status: 'completed',
-            text_distress_score: Number(textScore.toFixed(2)),
-            context_category: category,
-            classification_label: category.toLowerCase(),
-            confidence,
-          },
+          text_analysis:
+            hasTranscript && category !== 'UNKNOWN'
+              ? {
+                  status: 'completed',
+                  text_distress_score: Number(textScore.toFixed(2)),
+                  context_category: category,
+                  classification_label: category.toLowerCase(),
+                  confidence,
+                }
+              : {
+                  status: 'skipped',
+                  text_distress_score: null,
+                  context_category: 'insufficient_text',
+                  classification_label: null,
+                  confidence: null,
+                },
           acoustic_analysis: {
             status: 'completed',
             acoustic_distress_score: Number(acousticScore.toFixed(2)),
