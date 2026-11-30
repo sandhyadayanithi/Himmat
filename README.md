@@ -1,115 +1,400 @@
-# HERShield — AI-Powered Women's Safety PWA
+# HIMMAT
 
-HERShield is an AI-powered women's safety Progressive Web Application (PWA) delivering real-time acoustic threat analysis, discreet risk evaluation, geo-safety tracking with OpenStreetMap, and graduated emergency alert escalation via Appwrite Push and Bird SMS.
+<!-- Replace this placeholder with your logo when ready -->
+<!-- <p align="center"><img src="assets/himmat-logo.png" width="180" alt="HIMMAT Logo" /></p> -->
 
----
+<p align="center">
+  <strong>Safety that listens. Protection that responds.</strong>
+</p>
 
-## Architecture & Integration Overview
+<p align="center">
+  An AI-powered women's safety platform designed to detect potential distress, assess risk, and coordinate emergency responses.
+</p>
 
-- **Frontend**: Next.js 15 (App Router), TypeScript, Tailwind CSS, Lucide Icons, Service Worker PWA.
-- **Backend**: FastAPI (Python 3.13), SQLAlchemy 2.0, Alembic, PostgreSQL (with automatic SQLite fallback).
-- **Mapping & Geolocation**:
-  - **OpenStreetMap (OSM)** for live map tiles and attribution. 
-  - **Leaflet & React-Leaflet** for client-side map rendering, user radar beacon, accuracy radius, and breadcrumbs trail.
-  - **Browser Geolocation API** with explicit user consent controls.
-  - **Nominatim** for optional reverse geocoding with caching and rate-limiting.
-- **Push & Emergency Messaging**:
-  - **Appwrite Push Notifications** for PWA Web Push alerts via Service Worker (`/sw.js`).
-  - **Bird SMS via Appwrite Messaging** for automated SMS alerts to trusted emergency contacts.
-  - **Bird Email via Appwrite Messaging** for optional email notifications.
-  - **Graduated Risk Engine & Escalation**: Temporal confirmation window prevents single-chunk false alarms; discreet PIN safety check; duress code `9999` triggers silent emergency dispatch; idempotency keys and 120s cooldown window prevent duplicate SMS alerts.
-
----
-
-## Integrations Checklist: Filling in Your Actual Credentials
-
-The application is completely functional in **development mock mode** with placeholder values. When you are ready to connect your production accounts, follow this checklist:
-
-### 1. Appwrite Cloud / Self-Hosted Setup
-1. Create a project at [Appwrite Cloud](https://cloud.appwrite.io/) or your self-hosted Appwrite instance.
-2. In Appwrite Console:
-   - Copy your **Project ID** -> `NEXT_PUBLIC_APPWRITE_PROJECT_ID` (frontend) & `APPWRITE_PROJECT_ID` (backend).
-   - Go to **Overview -> API Keys** -> Create an API key with permissions for `messaging.write`, `messaging.read` -> `APPWRITE_API_KEY` (backend only, keep secret).
-3. **Appwrite Push Provider**:
-   - Go to **Messaging -> Providers -> Add Provider -> Push (Web Push)**.
-   - Configure your Web Push VAPID keys and note the provider ID -> `NEXT_PUBLIC_APPWRITE_PUSH_PROVIDER_ID` (frontend) & `APPWRITE_PUSH_PROVIDER_ID` (backend).
-4. **Bird SMS via Appwrite Messaging**:
-   - Go to **Messaging -> Providers -> Add Provider -> SMS -> Bird (MessageBird)**.
-   - Enter your Bird API Access Key and Sender ID.
-   - Copy the Provider ID -> `APPWRITE_BIRD_SMS_PROVIDER_ID` (backend).
-5. **(Optional) Bird Email via Appwrite Messaging**:
-   - Go to **Messaging -> Providers -> Add Provider -> Email -> Bird (MessageBird)**.
-   - Enter your credentials and copy the Provider ID -> `APPWRITE_BIRD_EMAIL_PROVIDER_ID` (backend).
-
-### 2. OpenStreetMap & Tile Provider (Optional Customization)
-- Default tiles use the standard OpenStreetMap server (`https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png`).
-- To use an alternate tile provider (e.g. Mapbox, Stadia, Jawg, or self-hosted tile server), set `NEXT_PUBLIC_MAP_TILE_URL` and `NEXT_PUBLIC_MAP_ATTRIBUTION`.
+<p align="center">
+  <img src="https://img.shields.io/badge/Platform-Progressive%20Web%20App-6C63FF?style=flat-square" alt="Platform" />
+  <img src="https://img.shields.io/badge/Frontend-Next.js%2015-black?style=flat-square&logo=next.js" alt="Next.js" />
+  <img src="https://img.shields.io/badge/Backend-FastAPI-009688?style=flat-square&logo=fastapi" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/Language-TypeScript-3178C6?style=flat-square&logo=typescript" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Status-Development-orange?style=flat-square" alt="Development" />
+</p>
 
 ---
 
-## Environment Variables Reference
+## Overview
 
-### Backend (`backend/.env`)
+HIMMAT is a privacy-conscious women's safety Progressive Web Application (PWA) that combines real-time acoustic analysis, contextual risk evaluation, location intelligence, and automated emergency escalation.
 
-| Variable | Required | Default / Placeholder | Description |
-|---|---|---|---|
-| `PORT` | Optional | `8000` | FastAPI server port |
-| `DATABASE_URL` | Optional | PostgreSQL or SQLite fallback | Database connection string |
-| `APPWRITE_ENDPOINT` | **Yes** (for live) | `https://cloud.appwrite.io/v1` | Appwrite REST API endpoint |
-| `APPWRITE_PROJECT_ID` | **Yes** (for live) | `YOUR_APPWRITE_PROJECT_ID_HERE` | Appwrite Project ID |
-| `APPWRITE_API_KEY` | **Yes** (for live) | `YOUR_APPWRITE_API_KEY_HERE` | Server API key (never expose to client) |
-| `APPWRITE_PUSH_PROVIDER_ID` | **Yes** (for push) | `YOUR_APPWRITE_PUSH_PROVIDER_ID_HERE` | Appwrite Push provider ID |
-| `APPWRITE_BIRD_SMS_PROVIDER_ID` | **Yes** (for SMS) | `YOUR_APPWRITE_BIRD_SMS_PROVIDER_ID_HERE` | Appwrite Messaging Bird SMS provider ID |
-| `BIRD_API_KEY` | Optional | Empty | Direct Bird API key fallback if bypassing Appwrite |
-| `BIRD_SMS_ORIGINATOR` | Optional | `HERShield` | Sender name or alphanumeric originator |
-| `APPWRITE_BIRD_EMAIL_PROVIDER_ID`| Optional | Empty | Appwrite Messaging Bird Email provider ID |
-| `MAP_TILE_URL` | Optional | `https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png` | OSM tile URL template |
-| `NOMINATIM_BASE_URL` | Optional | `https://nominatim.openstreetmap.org` | OpenStreetMap reverse geocoding URL |
+Rather than relying solely on manual distress signals, HIMMAT introduces an intelligent safety layer that can analyze voice patterns during an explicitly activated safety session, identify potential distress indicators, and provide supporting evidence to its risk evaluation system.
 
-### Frontend (`frontend/.env` / `frontend/.env.local`)
+When a potential threat is identified, the platform supports graduated emergency response mechanisms, including discreet safety checks, trusted-contact notifications, and SMS-based escalation.
 
-| Variable | Required | Default / Placeholder | Description |
-|---|---|---|---|
-| `NEXT_PUBLIC_API_URL` | **Yes** | `http://localhost:8000` | Backend API base URL |
-| `NEXT_PUBLIC_APPWRITE_ENDPOINT` | **Yes** | `https://cloud.appwrite.io/v1` | Appwrite endpoint for client SDK |
-| `NEXT_PUBLIC_APPWRITE_PROJECT_ID` | **Yes** | `YOUR_APPWRITE_PROJECT_ID_HERE` | Appwrite Project ID |
-| `NEXT_PUBLIC_APPWRITE_PUSH_PROVIDER_ID` | **Yes** | `YOUR_APPWRITE_PUSH_PROVIDER_ID_HERE` | Appwrite Web Push provider ID |
-| `NEXT_PUBLIC_MAP_TILE_URL` | Optional | Standard OSM tile URL | Custom tile provider URL |
-| `NEXT_PUBLIC_MAP_ATTRIBUTION` | Optional | OSM attribution HTML | Tile attribution text/HTML |
-| `NOMINATIM_BASE_URL` | Optional | `https://nominatim.openstreetmap.org` | Reverse geocoding endpoint |
+**The goal:** Build a safety system that is proactive, discreet, accessible, and responsive when it matters.
+
+## Core Capabilities
+
+### Voice Intelligence
+
+- Real-time audio capture during an explicitly activated safety session.
+- Acoustic analysis of voice characteristics, including pitch, energy, speech rate, and voice instability.
+- Speech transcription and contextual distress classification.
+- Structured voice intelligence outputs for downstream risk evaluation.
+
+### Intelligent Risk Evaluation
+
+- Multi-signal risk assessment.
+- Temporal confirmation windows to reduce false alarms from isolated audio events.
+- Discreet PIN-based safety verification.
+- Duress PIN mechanism for silent emergency dispatch.
+- Graduated escalation based on evaluated risk.
+
+### Location Intelligence
+
+- Live location tracking with explicit user consent.
+- Interactive safety map with OpenStreetMap.
+- User location beacon and GPS accuracy radius.
+- Breadcrumb trail for location history during a safety session.
+- Optional reverse geocoding through Nominatim.
+
+### Emergency Response
+
+- Web Push notifications through Appwrite.
+- SMS notifications to trusted contacts through Bird, integrated via Appwrite Messaging.
+- Optional email notifications.
+- Idempotency controls to prevent duplicate emergency messages.
+- 120-second cooldown mechanism for repeated SMS dispatches.
+
+### Privacy-Conscious Design
+
+- Explicit controls for location access and safety-session activation.
+- No permanent raw-audio storage in the intended voice-processing workflow.
+- Server-side management of sensitive API credentials.
+- Discreet safety interactions and emergency verification.
 
 ---
 
-## Local Development & Testing
+## System Architecture
 
-### 1. Backend (FastAPI)
+HIMMAT follows a modular frontend-backend architecture, separating user interaction, voice intelligence, risk evaluation, location services, and emergency communication.
+
+```mermaid
+flowchart TB
+    U["User"] --> FE["Next.js PWA"]
+    
+    FE --> GEO["Geolocation & Safety Map"]
+    FE --> VOICE["Voice Capture"]
+    FE --> API["FastAPI Backend"]
+    
+    VOICE --> AI["Voice Intelligence"]
+    AI --> STT["Speech-to-Text"]
+    AI --> NLP["Contextual NLP"]
+    AI --> ACOUSTIC["Acoustic Analysis"]
+    
+    API --> RISK["Risk Evaluation Engine"]
+    GEO --> API
+    RISK --> ALERT["Emergency Escalation"]
+    
+    ALERT --> PUSH["Appwrite Push"]
+    ALERT --> SMS["Bird SMS"]
+    ALERT --> EMAIL["Bird Email"]
+    
+    API --> DB["PostgreSQL / SQLite"]
+```
+
+### Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | Next.js 15, TypeScript, Tailwind CSS |
+| UI & Icons | Lucide Icons |
+| PWA | Service Workers |
+| Maps | OpenStreetMap, Leaflet, React-Leaflet |
+| Geolocation | Browser Geolocation API |
+| Reverse Geocoding | Nominatim |
+| Backend | FastAPI, Python 3.13 |
+| ORM & Migrations | SQLAlchemy 2.0, Alembic |
+| Database | PostgreSQL, SQLite fallback |
+| Speech Processing | Wispr Flow Voice Interface API |
+| NLP | IndicBERT |
+| Push Notifications | Appwrite Messaging |
+| SMS & Email | Bird via Appwrite Messaging |
+
+---
+
+## Application Integrations
+
+### 1. Appwrite Cloud
+
+HIMMAT uses Appwrite for push notifications and emergency messaging.
+
+| Integration | Purpose |
+|---|---|
+| Appwrite Push | Web Push notifications |
+| Appwrite Messaging | SMS dispatch |
+| Bird SMS Provider | Trusted-contact emergency alerts |
+| Bird Email Provider | Optional email notifications |
+
+### 2. OpenStreetMap
+
+Location intelligence is powered by OpenStreetMap and its surrounding ecosystem.
+
+- **OpenStreetMap:** Map tiles and geographic data.
+- **Leaflet:** Interactive map rendering.
+- **React-Leaflet:** React integration for map components.
+- **Nominatim:** Optional reverse geocoding.
+
+### 3. Voice Intelligence
+
+The voice-processing pipeline combines three components:
+
+- **Speech-to-Text:** Wispr Flow Voice Interface API.
+- **Contextual Analysis:** IndicBERT-based language classification.
+- **Acoustic Analysis:** Python-based audio feature extraction.
+
+These components provide supporting evidence to the risk evaluation engine rather than independently determining whether an emergency exists.
+
+---
+
+## Getting Started
+
+Follow these instructions to run HIMMAT locally.
+
+### Prerequisites
+
+Ensure the following are installed:
+
+- Python 3.13
+- Node.js and npm
+- Git
+- PostgreSQL (optional; SQLite fallback is available)
+
+### 1. Clone the Repository
+
+```bash
+git clone <YOUR_REPOSITORY_URL>
+cd HIMMAT
+```
+
+### 2. Backend Setup
+
+Navigate to the backend directory:
+
 ```powershell
 cd backend
-# Create virtual environment if not already present
+```
+
+Create and activate a virtual environment:
+
+```powershell
 python -m venv venv
 .\venv\Scripts\activate
+```
+
+Install dependencies:
+
+```bash
 pip install -r requirements.txt
+```
 
-# Run backend test suite (22 unit & integration tests)
+Run the backend test suite:
+
+```bash
 pytest tests -v
+```
 
-# Start FastAPI server
+Start the FastAPI development server:
+
+```bash
 uvicorn app.main:app --reload --port 8000
 ```
 
-### 2. Frontend (Next.js PWA)
-```powershell
+The backend will be available at:
+
+`http://localhost:8000`
+
+### 3. Frontend Setup
+
+Open another terminal and navigate to the frontend directory:
+
+```bash
 cd frontend
+```
+
+Install dependencies:
+
+```bash
 npm install
+```
 
-# Run TypeScript type check
+Run TypeScript validation:
+
+```bash
 npx tsc --noEmit
+```
 
-# Build production bundle
+Build the production bundle:
+
+```bash
 npm run build
+```
 
-# Start local development server
+Start the development server:
+
+```bash
 npm run dev
 ```
 
-Visit [http://localhost:3000/dashboard](http://localhost:3000/dashboard) to test the live safety dashboard, OpenStreetMap radar map, safety checks, and multi-channel emergency alert dispatch.
+Open:
+
+**http://localhost:3000/dashboard**
+
+---
+
+## Environment Configuration
+
+HIMMAT supports development mock mode using placeholder integration credentials. Configure actual credentials when connecting external services.
+
+### Backend — `backend/.env`
+
+| Variable | Required | Description |
+|---|---|---|
+| `PORT` | No | FastAPI server port. Default: `8000` |
+| `DATABASE_URL` | No | PostgreSQL or SQLite connection string |
+| `APPWRITE_ENDPOINT` | For live integration | Appwrite API endpoint |
+| `APPWRITE_PROJECT_ID` | For live integration | Appwrite project ID |
+| `APPWRITE_API_KEY` | For live integration | Server-side Appwrite API key |
+| `APPWRITE_PUSH_PROVIDER_ID` | For push | Appwrite Web Push provider ID |
+| `APPWRITE_BIRD_SMS_PROVIDER_ID` | For SMS | Bird SMS provider ID |
+| `BIRD_API_KEY` | Optional | Direct Bird API key fallback |
+| `BIRD_SMS_ORIGINATOR` | Optional | SMS sender name; default: `HIMMAT` |
+| `APPWRITE_BIRD_EMAIL_PROVIDER_ID` | Optional | Bird email provider ID |
+| `MAP_TILE_URL` | No | Custom map tile URL |
+| `NOMINATIM_BASE_URL` | No | Reverse geocoding endpoint |
+
+### Frontend — `frontend/.env.local`
+
+| Variable | Required | Description |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL` | Yes | Backend API base URL |
+| `NEXT_PUBLIC_APPWRITE_ENDPOINT` | For Appwrite | Appwrite endpoint |
+| `NEXT_PUBLIC_APPWRITE_PROJECT_ID` | For Appwrite | Appwrite project ID |
+| `NEXT_PUBLIC_APPWRITE_PUSH_PROVIDER_ID` | For push | Web Push provider ID |
+| `NEXT_PUBLIC_MAP_TILE_URL` | No | Custom map tile URL |
+| `NEXT_PUBLIC_MAP_ATTRIBUTION` | No | Map tile attribution |
+| `NOMINATIM_BASE_URL` | No | Reverse geocoding endpoint |
+
+**Security note:** Never expose server-side API keys or secrets through `NEXT_PUBLIC_` environment variables. Keep backend credentials in the backend environment.
+
+---
+
+## Connecting External Services
+
+### Appwrite Setup
+
+1. Create a project through [Appwrite Cloud](https://cloud.appwrite.io/).
+2. Copy the Project ID into the frontend and backend environment files.
+3. Navigate to **Overview → API Keys** and create a server-side API key with the required Messaging permissions.
+4. Navigate to **Messaging → Providers** and configure a Web Push provider.
+5. Configure the Bird SMS provider and obtain its provider ID.
+6. Optionally configure an email provider.
+7. Add the corresponding provider IDs to the backend environment.
+
+### OpenStreetMap Configuration
+
+HIMMAT uses the standard OpenStreetMap tile server by default:
+
+```env
+NEXT_PUBLIC_MAP_TILE_URL=https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png
+```
+
+For a custom tile provider, configure:
+
+```env
+NEXT_PUBLIC_MAP_TILE_URL=<YOUR_TILE_URL>
+NEXT_PUBLIC_MAP_ATTRIBUTION=<YOUR_ATTRIBUTION>
+```
+
+Ensure that the selected tile provider's usage policy and attribution requirements are followed.
+
+---
+
+## Project Structure
+
+```text
+HIMMAT/
+│
+├── frontend/
+│   ├── public/
+│   │   └── sw.js
+│   ├── src/
+│   ├── package.json
+│   └── .env.local
+│
+├── backend/
+│   ├── app/
+│   ├── tests/
+│   ├── requirements.txt
+│   └── .env
+│
+└── README.md
+```
+
+*The structure above illustrates the main application layout. Individual modules may vary as development progresses.*
+
+---
+
+## Development & Testing
+
+The application includes a development mock mode to support testing without immediately connecting production credentials.
+
+### Backend Validation
+
+```bash
+pytest tests -v
+```
+
+The current project documentation reports 22 unit and integration tests.
+
+### Frontend Validation
+
+```bash
+npx tsc --noEmit
+npm run build
+```
+
+### Local Application
+
+| Service | URL |
+|---|---|
+| Frontend Dashboard | `http://localhost:3000/dashboard` |
+| Backend API | `http://localhost:8000` |
+| API Documentation | `http://localhost:8000/docs` |
+
+---
+
+## Important Implementation Considerations
+
+- Voice monitoring is limited to explicitly activated safety sessions.
+- Browser microphone access depends on user permission and browser capabilities.
+- Background audio capture may be interrupted by browser or operating-system restrictions.
+- AI-generated acoustic and linguistic scores are supporting signals, not definitive proof of danger.
+- Emergency escalation should be based on the risk evaluation workflow, not a single voice-analysis result.
+- Production deployment requires valid external-service credentials and end-to-end testing.
+
+---
+
+## Project Status
+
+HIMMAT is under active development.
+
+The development environment supports mock integrations, allowing individual components to be tested before production services are configured.
+
+Production readiness requires verification of external integrations, browser-specific PWA behavior, emergency-message delivery, and the reliability of the voice-analysis and risk-evaluation pipeline.
+
+---
+
+<p align="center">
+  <strong>HIMMAT</strong>
+  <br />
+  <sub>Building technology for safer spaces.</sub>
+</p>
