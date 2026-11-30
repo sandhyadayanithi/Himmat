@@ -24,7 +24,7 @@
 | **Frontend (PWA)** | Next.js 15 (App Router), TypeScript, Tailwind CSS, Leaflet / OpenStreetMap |
 | **Mobile (Android)** | Capacitor 8 (`com.himmat.safety`) |
 | **Backend** | FastAPI, Python 3.12, Uvicorn, SQLAlchemy 2.0, Alembic |
-| **Database** | PostgreSQL / Neon (automatic SQLite fallback `hershield_local.db` if unset) |
+| **Database** | PostgreSQL / Neon (automatic SQLite fallback if unset) |
 | **Voice & NLP** | Whisper (`faster-whisper` / `openai-whisper`), IndicBERT (`ai4bharat/indic-bert`), Librosa, FFmpeg |
 | **Auth & Alerts** | Firebase Auth, FCM Push, Appwrite Messaging / Bird SMS |
 
@@ -54,7 +54,7 @@ docker compose up --build
 - **Python 3.12** + **FFmpeg** (required for WebM → WAV audio decoding)
 - **Node.js 20+** & **npm**
 
-### 1. Backend (`HerShield/backend`)
+### 1. Backend (`backend/`)
 
 ```powershell
 cd backend
@@ -64,7 +64,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-### 2. Frontend (`HerShield/frontend`)
+### 2. Frontend (`frontend/`)
 
 ```bash
 cd frontend
@@ -98,7 +98,7 @@ All variables are documented with placeholders in [.env.example](.env.example).
 
 | Variable | Required | Behavior When Unset |
 |---|---|---|
-| `DATABASE_URL` | No | Falls back to SQLite (`hershield_local.db`) |
+| `DATABASE_URL` | No | Falls back to local SQLite |
 | `STT_PROVIDER` | No | Defaults to `whisper` in Docker (no API key needed; `mock` also supported) |
 | `HF_TOKEN` | Only for gated `indic-bert` | Falls back to contextual rule classifier |
 | `NEXT_PUBLIC_API_URL` | Yes in prod | Defaults to `http://localhost:8000` |
