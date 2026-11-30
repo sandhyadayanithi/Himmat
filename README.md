@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <sub>SOS alerts are sent to your emergency contacts &amp; the police (100) (live police notifications are disabled during testing).</sub>
+  <sub>SOS alerts follow a 3-state lifecycle (<code>UNACKNOWLEDGED</code> → <code>ACKNOWLEDGED</code> → <code>RESOLVED</code>) and notify your emergency contacts &amp; the police (100) (live police notifications are disabled during testing).</sub>
 </p>
 
 <p align="center">
