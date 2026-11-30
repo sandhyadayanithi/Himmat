@@ -72,9 +72,14 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
       headers,
     });
   } catch {
-    throw new Error(
-      `Cannot reach Himmat backend at ${apiBaseUrl}. Make sure FastAPI is running on port 8000.`
-    );
+    const isLocal =
+      apiBaseUrl.includes('localhost') ||
+      apiBaseUrl.includes('127.0.0.1') ||
+      apiBaseUrl.includes('10.0.2.2');
+    const hint = isLocal
+      ? 'Make sure local FastAPI is running on port 8000.'
+      : 'Make sure the remote backend service is reachable.';
+    throw new Error(`Cannot reach Himmat backend at ${apiBaseUrl}. ${hint}`);
   }
 
   if (!response.ok) {

@@ -16,7 +16,13 @@ export function getApiBaseUrl(): string {
     process.env.NEXT_PUBLIC_API_BASE_URL ||
     'https://himmat-zrbs.onrender.com';
 
-  const cleaned = rawUrl.replace(/\/+$/, '');
+  let cleaned = rawUrl.replace(/\/+$/, '');
+
+  // Local development uvicorn/FastAPI servers run over plain HTTP.
+  // Prevent accidental https:// on localhost/127.0.0.1/10.0.2.2 which triggers SSL handshake errors.
+  if (/^https:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?/i.test(cleaned)) {
+    cleaned = cleaned.replace(/^https:/i, 'http:');
+  }
 
   if (isNativeAndroid) {
     return cleaned.replace(
