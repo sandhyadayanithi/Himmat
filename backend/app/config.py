@@ -27,11 +27,12 @@ class Settings(BaseSettings):
     app_port: int = 8000
     HOST: str = "0.0.0.0"
     PORT: int = 8000
-    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001"
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,https://himmat-kappa.vercel.app"
     CORS_ORIGINS: List[str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "http://localhost:3001",
+        "https://himmat-kappa.vercel.app",
     ]
 
     # Database
