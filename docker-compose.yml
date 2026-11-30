@@ -12,7 +12,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000","http://127.0.0.1:3000","https://himmat-kappa.vercel.app"]}
       DATABASE_URL: ${DATABASE_URL:-}
       SQLITE_FALLBACK_URL: ${SQLITE_FALLBACK_URL:-sqlite:///./hershield_local.db}
-      STT_PROVIDER: ${STT_PROVIDER:-mock}
+      STT_PROVIDER: ${STT_PROVIDER:-whisper}
       WHISPER_MODEL: ${WHISPER_MODEL:-base}
       INDICBERT_MODEL: ${INDICBERT_MODEL:-ai4bharat/indic-bert}
       HF_TOKEN: ${HF_TOKEN:-}

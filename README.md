@@ -28,7 +28,7 @@
 
 ## Quick Start (Docker — No `.env` or API Keys Required)
 
-The app starts cleanly with `docker compose up` even without a `.env` file or external keys (uses local SQLite fallback, `STT_PROVIDER=mock`, and local-preview auth):
+The app starts cleanly with `docker compose up` even without a `.env` file or external keys (uses local SQLite fallback, open-source local Whisper STT, and local-preview auth):
 
 ```bash
 docker compose up --build
@@ -95,7 +95,7 @@ All variables are documented with placeholders in [.env.example](.env.example).
 | Variable | Required | Behavior When Unset |
 |---|---|---|
 | `DATABASE_URL` | No | Falls back to SQLite (`hershield_local.db`) |
-| `STT_PROVIDER` | No | Defaults to `mock` (`whisper` for live transcription) |
+| `STT_PROVIDER` | No | Defaults to `whisper` in Docker (no API key needed; `mock` also supported) |
 | `HF_TOKEN` | Only for gated `indic-bert` | Falls back to contextual rule classifier |
 | `NEXT_PUBLIC_API_URL` | Yes in prod | Defaults to `http://localhost:8000` |
 | `NEXT_PUBLIC_FIREBASE_*` | For Google/Firebase Auth | Local preview login remains available |
