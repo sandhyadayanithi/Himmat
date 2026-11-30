@@ -1,9 +1,6 @@
 <p align="center">
-  <img src="assets/himmat-logo.png" alt="HIMMAT Logo" width="180" />
+  <img src="assets/himmat-logo.png" width="100%" alt="HIMMAT - Safety that listens. Protection that responds." />
 </p>
-
-<h1 align="center">HIMMAT</h1>
-
 
 <p align="center">
   An AI-powered women's safety platform designed to detect potential distress, assess risk, and coordinate emergency responses.
