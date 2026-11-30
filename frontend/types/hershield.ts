@@ -44,15 +44,16 @@ export interface DashboardStat {
 
 export interface EmergencyContact {
   id: string;
+  contact_user_id?: string | null;
   name: string;
   relationship: string;
-  phone: string;
-  email?: string;
+  phone?: string | null;
+  email?: string | null;
   initials: string;
   avatarTone: 'primary' | 'secondary' | 'neutral';
   push_target_id?: string;
   fcmToken?: string;
-  notificationStatus?: 'PENDING' | 'SENT' | 'DELIVERED' | 'ACKNOWLEDGED';
+  notificationStatus?: 'CREATED' | 'QUEUED' | 'SENT' | 'FAILED' | 'OPENED' | 'ACKNOWLEDGED';
   lastPingAt?: string;
 }
 
@@ -104,19 +105,53 @@ export interface LocationTelemetry {
 }
 
 export type AlertSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
-export type AlertStatus = 'TRIGGERED' | 'DISPATCHED' | 'DELIVERED' | 'ACKNOWLEDGED' | 'RESOLVED' | 'DISMISSED';
+export type AlertStatus =
+  | 'UNACKNOWLEDGED'
+  | 'ACKNOWLEDGED'
+  | 'RESOLVED'
+  | 'NO_CONTACTS'
+  | 'CREATED'
+  | 'QUEUED'
+  | 'SENT'
+  | 'PARTIAL'
+  | 'FAILED'
+  | 'OPENED'
+  | string;
 export type TriggerSource = 'AUTOMATIC_VOICE_RISK' | 'MANUAL_SOS' | 'SAFETY_CHECK_TIMEOUT' | 'DURESS_TRIGGER';
 
 export interface AlertNotificationItem {
   id: string;
+  recipient_user_id?: string | null;
+  device_id?: string | null;
   contact_id: string;
   contact_name: string;
   contact_target: string;
-  channel: 'APPWRITE_PUSH' | 'BIRD_SMS' | 'BIRD_EMAIL' | 'FCM' | string;
-  status: 'PENDING' | 'SENT' | 'DELIVERED' | 'FAILED' | 'MOCK_SENT';
+  channel: 'APPWRITE_PUSH' | 'BIRD_EMAIL' | string;
+  status: 'CREATED' | 'QUEUED' | 'SENT' | 'FAILED' | 'OPENED' | 'ACKNOWLEDGED' | string;
   provider_message_id?: string | null;
   fcm_message_id?: string | null;
+  error_message?: string | null;
   sent_at?: string | null;
+  opened_at?: string | null;
+  acknowledged_at?: string | null;
+}
+
+export interface IncomingAlertItem {
+  alert_id: string;
+  notification_id: string;
+  sender_user_id?: string | null;
+  sender_name: string;
+  severity: AlertSeverity;
+  trigger_source: TriggerSource;
+  alert_status: AlertStatus;
+  notification_status: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  address?: string | null;
+  maps_link?: string | null;
+  created_at?: string | null;
+  opened_at?: string | null;
+  acknowledged_at?: string | null;
 }
 
 export interface EmergencyAlertItem {
@@ -126,13 +161,16 @@ export interface EmergencyAlertItem {
   status: AlertStatus;
   trigger_source: TriggerSource;
   user_id?: string;
+  user_name?: string | null;
   risk_score?: number | null;
   latitude?: number | null;
   longitude?: number | null;
   address?: string | null;
+  maps_link?: string | null;
   notes?: string | null;
   created_at: string;
   resolved_at?: string | null;
+  resolved_by_user_id?: string | null;
   notifications: AlertNotificationItem[];
   idempotent_replay?: boolean;
 }

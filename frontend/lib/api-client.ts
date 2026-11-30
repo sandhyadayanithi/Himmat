@@ -9,6 +9,7 @@ import { getFirebaseIdToken } from '@/lib/firebase';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import type {
   EmergencyAlertItem,
+  IncomingAlertItem,
   LocationTelemetry,
   RiskEvaluationResult,
 } from '@/types/hershield';
@@ -24,14 +25,19 @@ export interface ApiUser {
   updated_at: string;
   total_sessions: number;
   contacts_count: number;
+  active_session_id?: string | null;
+  active_session_started_at?: string | null;
+  last_session_at?: string | null;
 }
 
 export interface ApiContact {
   id: string;
   user_id: string;
+  contact_user_id: string | null;
   name: string;
+  email: string | null;
   relationship_type: string;
-  phone: string;
+  phone: string | null;
   is_primary: boolean;
   created_at: string;
   updated_at: string;
@@ -105,9 +111,8 @@ export const apiClient = {
   listContacts: () => apiFetch<ApiContact[]>('/api/v1/contacts'),
 
   createContact: (payload: {
-    name: string;
+    email: string;
     relationship_type: string;
-    phone: string;
     is_primary: boolean;
   }) =>
     apiFetch<ApiContact>('/api/v1/contacts', {
@@ -118,9 +123,7 @@ export const apiClient = {
   updateContact: (
     contactId: string,
     payload: {
-      name?: string;
       relationship_type?: string;
-      phone?: string;
       is_primary?: boolean;
     }
   ) =>
@@ -132,6 +135,39 @@ export const apiClient = {
   deleteContact: (contactId: string) =>
     apiFetch<void>(`/api/v1/contacts/${contactId}`, {
       method: 'DELETE',
+    }),
+
+  sendTestPush: (contactId: string) =>
+    apiFetch<{
+      contact_id: string;
+      contact_name: string;
+      status: string;
+      success: boolean;
+      provider_message_id: string | null;
+      error_message: string | null;
+      devices_targeted?: number;
+    }>(`/api/v1/contacts/${contactId}/test-push`, { method: 'POST' }),
+
+  registerDevice: (payload: {
+    device_token: string;
+    platform: 'android' | 'ios' | 'web';
+    device_label?: string;
+  }) =>
+    apiFetch<{
+      id: string;
+      user_id: string;
+      platform: string;
+      appwrite_target_id: string;
+      is_active: boolean;
+    }>('/api/v1/devices/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  unregisterDevice: (deviceToken: string) =>
+    apiFetch<void>('/api/v1/devices/unregister', {
+      method: 'DELETE',
+      body: JSON.stringify({ device_token: deviceToken }),
     }),
 
   createSession: (activateImmediately = false) =>
@@ -146,6 +182,11 @@ export const apiClient = {
     apiFetch<ApiSession>(`/api/v1/sessions/${sessionId}`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
+    }),
+
+  stopActiveSession: () =>
+    apiFetch<ApiSession | null>('/api/v1/sessions/stop-active', {
+      method: 'POST',
     }),
 
   // -------------------------------------------------------------
@@ -252,58 +293,50 @@ export const apiClient = {
     session_id: string;
     severity: string;
     trigger_source: string;
+    user_id?: string;
+    user_name?: string;
     latitude?: number | null;
     longitude?: number | null;
+    address?: string | null;
+    maps_link?: string | null;
     notes?: string | null;
     idempotency_key?: string;
   }): Promise<EmergencyAlertItem> {
-    try {
-      const headers: Record<string, string> = {};
-      if (payload.idempotency_key) {
-        headers['Idempotency-Key'] = payload.idempotency_key;
-      }
-      return await apiFetch<EmergencyAlertItem>('/api/v1/alerts', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      });
-    } catch (err) {
-      console.warn('Backend unavailable, dispatching simulated alert:', err);
-      return {
-        alert_id: `alert_mock_${Date.now().toString(36)}`,
-        session_id: payload.session_id,
-        severity: (payload.severity as any) || 'HIGH',
-        status: 'DISPATCHED',
-        trigger_source: (payload.trigger_source as any) || 'MANUAL_SOS',
-        latitude: payload.latitude,
-        longitude: payload.longitude,
-        notes: payload.notes,
-        created_at: new Date().toISOString(),
-        notifications: [
-          {
-            id: 'mock_notif_1',
-            contact_id: 'mock_contact_1',
-            contact_name: 'Priya Sharma (Sister)',
-            contact_target: '+91 98765 43210',
-            channel: 'BIRD_SMS',
-            status: 'DELIVERED',
-            provider_message_id: 'mock_bird_sms_1',
-            sent_at: new Date().toISOString(),
-          },
-          {
-            id: 'mock_notif_2',
-            contact_id: 'mock_contact_2',
-            contact_name: 'Ananya Verma (Mother)',
-            contact_target: 'mock_appwrite_target_user',
-            channel: 'APPWRITE_PUSH',
-            status: 'SENT',
-            provider_message_id: 'mock_appwrite_push_2',
-            sent_at: new Date().toISOString(),
-          },
-        ],
-      };
+    const headers: Record<string, string> = {};
+    if (payload.idempotency_key) {
+      headers['Idempotency-Key'] = payload.idempotency_key;
     }
+    return await apiFetch<EmergencyAlertItem>('/api/v1/alerts', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
   },
+
+  /**
+   * Fetch authenticated user's persisted SOS/distress alert history.
+   */
+  listMyAlerts: (limit = 100) =>
+    apiFetch<{ total: number; alerts: EmergencyAlertItem[] }>(`/api/v1/alerts/my?limit=${limit}`),
+
+  /**
+   * Fetch persistent incoming SOS alerts intended for the authenticated trusted contact.
+   */
+  listIncomingAlerts: (limit = 50) =>
+    apiFetch<{ total: number; alerts: IncomingAlertItem[] }>(`/api/v1/alerts/incoming?limit=${limit}`),
+
+  getAlertDetail: (alertId: string) =>
+    apiFetch<EmergencyAlertItem>(`/api/v1/alerts/${encodeURIComponent(alertId)}`),
+
+  markAlertOpened: (alertId: string) =>
+    apiFetch<EmergencyAlertItem>(`/api/v1/alerts/${encodeURIComponent(alertId)}/open`, {
+      method: 'POST',
+    }),
+
+  acknowledgeAlert: (alertId: string) =>
+    apiFetch<EmergencyAlertItem>(`/api/v1/alerts/${encodeURIComponent(alertId)}/acknowledge`, {
+      method: 'POST',
+    }),
 
   /**
    * Fetch alert events history.

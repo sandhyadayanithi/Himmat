@@ -5,11 +5,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.modules.safety_session.models import EmergencyContact, SafetySession, User
+from app.modules.safety_session.models import EmergencyContact, SafetySession, User, UserDevice
 from app.modules.safety_session.schemas import (
     ContactCreateRequest,
     ContactResponse,
     ContactUpdateRequest,
+    DeviceRegisterRequest,
+    DeviceResponse,
+    DeviceUnregisterRequest,
     RegisterRequest,
     SessionCreateRequest,
     SessionResponse,
@@ -32,7 +35,7 @@ def _to_ist(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=IST)
+        return dt.replace(tzinfo=timezone.utc).astimezone(IST)
     return dt.astimezone(IST)
 
 
@@ -49,16 +52,36 @@ def _to_user_response(user: User, db: Session) -> UserResponse:
         .scalar()
         or 0
     )
+    active_session = (
+        db.query(SafetySession)
+        .filter(SafetySession.user_id == user.id, SafetySession.status == "active")
+        .order_by(SafetySession.created_at.desc())
+        .first()
+    )
+    latest_session = (
+        db.query(SafetySession)
+        .filter(SafetySession.user_id == user.id)
+        .order_by(SafetySession.created_at.desc())
+        .first()
+    )
+    last_session_at = None
+    if latest_session:
+        raw_last = latest_session.ended_at or latest_session.started_at or latest_session.created_at
+        last_session_at = _to_ist(raw_last)
+
     return UserResponse(
         id=user.id,
         firebase_uid=user.firebase_uid,
         email=user.email,
         full_name=user.full_name,
         phone=user.phone,
-        created_at=user.created_at,
-        updated_at=user.updated_at,
+        created_at=_to_ist(user.created_at) or _now_ist(),
+        updated_at=_to_ist(user.updated_at) or _now_ist(),
         total_sessions=int(total_sessions),
         contacts_count=int(contacts_count),
+        active_session_id=active_session.id if active_session else None,
+        active_session_started_at=_to_ist(active_session.started_at) if (active_session and active_session.started_at) else None,
+        last_session_at=last_session_at,
     )
 
 
@@ -144,7 +167,40 @@ def create_contact(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> EmergencyContact:
-    """Create an emergency contact for the authenticated user."""
+    """Link a registered Himmat user by email as a trusted emergency contact."""
+    normalized_email = str(payload.email).strip().lower()
+
+    target_user = (
+        db.query(User)
+        .filter(func.lower(User.email) == normalized_email)
+        .first()
+    )
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No registered Himmat account found with this email address.",
+        )
+
+    if target_user.id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot add yourself as a trusted contact.",
+        )
+
+    duplicate = (
+        db.query(EmergencyContact)
+        .filter(
+            EmergencyContact.user_id == current_user.id,
+            EmergencyContact.contact_user_id == target_user.id,
+        )
+        .first()
+    )
+    if duplicate is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This user is already in your trusted contacts.",
+        )
+
     if payload.is_primary:
         db.query(EmergencyContact).filter(
             EmergencyContact.user_id == current_user.id,
@@ -153,9 +209,11 @@ def create_contact(
 
     contact = EmergencyContact(
         user_id=current_user.id,
-        name=payload.name.strip(),
+        contact_user_id=target_user.id,
+        name=target_user.full_name or target_user.email.split("@")[0],
+        email=target_user.email,
         relationship_type=payload.relationship_type.strip(),
-        phone=payload.phone.strip(),
+        phone=None,
         is_primary=payload.is_primary,
     )
     db.add(contact)
@@ -207,12 +265,8 @@ def update_contact(
             EmergencyContact.is_primary.is_(True),
         ).update({"is_primary": False})
 
-    if payload.name is not None:
-        contact.name = payload.name.strip()
     if payload.relationship_type is not None:
         contact.relationship_type = payload.relationship_type.strip()
-    if payload.phone is not None:
-        contact.phone = payload.phone.strip()
     if payload.is_primary is not None:
         contact.is_primary = payload.is_primary
 
@@ -245,6 +299,165 @@ def delete_contact(
     db.commit()
 
 
+@router.post("/contacts/{contact_id}/test-push")
+def send_contact_test_push(
+    contact_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Send a controlled test push notification via Appwrite Push to a trusted contact's devices."""
+    from app.services.notification_service import notification_service
+
+    contact = (
+        db.query(EmergencyContact)
+        .filter(
+            EmergencyContact.id == contact_id,
+            EmergencyContact.user_id == current_user.id,
+        )
+        .first()
+    )
+    if contact is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Emergency contact not found.",
+        )
+
+    if not contact.contact_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This contact is not linked to a registered Himmat user account.",
+        )
+
+    devices = (
+        db.query(UserDevice)
+        .filter(
+            UserDevice.user_id == contact.contact_user_id,
+            UserDevice.is_active.is_(True),
+        )
+        .all()
+    )
+    if not devices:
+        return {
+            "contact_id": contact.id,
+            "contact_name": contact.name,
+            "status": "NO_DEVICES",
+            "success": False,
+            "provider_message_id": None,
+            "error_message": "Recipient has no registered push devices yet. Ask them to open Himmat and enable notifications.",
+        }
+
+    target_ids = [d.appwrite_target_id for d in devices if d.appwrite_target_id]
+    sender_name = current_user.full_name or "Himmat User"
+    res = notification_service.send_push_to_targets(
+        target_ids=target_ids,
+        title="Himmat Test Push",
+        body=f"{sender_name} verified you as a trusted emergency contact on Himmat.",
+        data={"type": "TEST_PUSH", "contact_id": contact.id, "route": "/dashboard"},
+    )
+    return {
+        "contact_id": contact.id,
+        "contact_name": contact.name,
+        "status": res.status,
+        "success": res.success,
+        "provider_message_id": res.provider_message_id,
+        "error_message": res.error,
+        "devices_targeted": len(target_ids),
+    }
+
+
+@router.post("/devices/register", response_model=DeviceResponse)
+def register_device(
+    payload: DeviceRegisterRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserDevice:
+    """Register or refresh the authenticated user's mobile/web push device token."""
+    from app.services.notification_service import notification_service
+
+    token = payload.device_token.strip()
+    appwrite_uid, target_id, reg_err = notification_service.register_push_target(
+        user_id=current_user.id,
+        device_token=token,
+        platform=payload.platform,
+    )
+    if not target_id or not appwrite_uid:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=reg_err or "Failed to register push device with Appwrite.",
+        )
+
+    now = _now_ist()
+    device = (
+        db.query(UserDevice)
+        .filter(
+            UserDevice.user_id == current_user.id,
+            UserDevice.device_token == token,
+        )
+        .first()
+    )
+    if device is None:
+        device = UserDevice(
+            user_id=current_user.id,
+            platform=payload.platform,
+            device_token=token,
+            appwrite_user_id=appwrite_uid,
+            appwrite_target_id=target_id,
+            device_label=payload.device_label,
+            is_active=True,
+            last_seen_at=now,
+        )
+        db.add(device)
+    else:
+        device.platform = payload.platform
+        device.appwrite_user_id = appwrite_uid
+        device.appwrite_target_id = target_id
+        if payload.device_label is not None:
+            device.device_label = payload.device_label
+        device.is_active = True
+        device.last_seen_at = now
+
+    db.commit()
+    db.refresh(device)
+    return device
+
+
+@router.delete("/devices/unregister", status_code=status.HTTP_204_NO_CONTENT)
+def unregister_device(
+    payload: DeviceUnregisterRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Deactivate a device token and remove its Appwrite target on logout."""
+    from app.services.notification_service import notification_service
+
+    token = payload.device_token.strip()
+    devices = (
+        db.query(UserDevice)
+        .filter(
+            UserDevice.user_id == current_user.id,
+            UserDevice.device_token == token,
+        )
+        .all()
+    )
+    for d in devices:
+        d.is_active = False
+        notification_service.unregister_push_target(d.appwrite_user_id, d.appwrite_target_id)
+    db.commit()
+
+
+@router.get("/devices", response_model=list[DeviceResponse])
+def list_my_devices(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[UserDevice]:
+    """List active push devices registered for the authenticated user."""
+    return (
+        db.query(UserDevice)
+        .filter(UserDevice.user_id == current_user.id, UserDevice.is_active.is_(True))
+        .all()
+    )
+
+
 @router.post("/sessions", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
 def create_session(
     payload: SessionCreateRequest | None = None,
@@ -268,15 +481,15 @@ def create_session(
             started = _to_ist(active.started_at)
             assert started is not None
             active.duration_seconds = max(0, int((now - started).total_seconds()))
-        active.voice_monitoring_state = "mock_stopped"
-        active.location_monitoring_state = "mock_stopped"
+        active.voice_monitoring_state = "stopped"
+        active.location_monitoring_state = "stopped"
 
     session = SafetySession(
         user_id=current_user.id,
         status="active" if activate_now else "created",
         started_at=now if activate_now else None,
-        voice_monitoring_state="mock_active" if activate_now else "mock_standby",
-        location_monitoring_state="mock_active" if activate_now else "mock_standby",
+        voice_monitoring_state="active" if activate_now else "standby",
+        location_monitoring_state="active" if activate_now else "standby",
     )
     db.add(session)
     db.commit()
@@ -300,6 +513,40 @@ def list_sessions(
     return [_to_session_response(s) for s in sessions]
 
 
+@router.post("/sessions/stop-active", response_model=SessionResponse | None)
+def stop_active_session(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SessionResponse | None:
+    """Safely stop and finalize any currently active safety sessions for the user."""
+    now = _now_ist()
+    active_sessions = (
+        db.query(SafetySession)
+        .filter(SafetySession.user_id == current_user.id, SafetySession.status == "active")
+        .all()
+    )
+    if not active_sessions:
+        return None
+
+    last_finalized = None
+    for active in active_sessions:
+        active.status = "stopped"
+        active.ended_at = now
+        if active.started_at is not None:
+            started = _to_ist(active.started_at)
+            if started:
+                active.duration_seconds = max(0, int((now - started).total_seconds()))
+        active.voice_monitoring_state = "stopped"
+        active.location_monitoring_state = "stopped"
+        last_finalized = active
+
+    db.commit()
+    if last_finalized:
+        db.refresh(last_finalized)
+        return _to_session_response(last_finalized)
+    return None
+
+
 @router.patch("/sessions/{session_id}", response_model=SessionResponse)
 def update_session_status(
     session_id: str,
@@ -308,6 +555,27 @@ def update_session_status(
     db: Session = Depends(get_db),
 ) -> SessionResponse:
     """Activate or stop an existing safety session owned by the user."""
+    now = _now_ist()
+
+    # Special handling for "active" alias
+    if session_id == "active" and payload.status == "stopped":
+        stopped = stop_active_session(current_user=current_user, db=db)
+        if stopped:
+            return stopped
+        # If no active session existed, return the newest session
+        latest = (
+            db.query(SafetySession)
+            .filter(SafetySession.user_id == current_user.id)
+            .order_by(SafetySession.created_at.desc())
+            .first()
+        )
+        if latest:
+            return _to_session_response(latest)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No active safety session found to stop.",
+        )
+
     session = (
         db.query(SafetySession)
         .filter(
@@ -322,8 +590,6 @@ def update_session_status(
             detail="Safety session not found.",
         )
 
-    now = _now_ist()
-
     if payload.status == "active":
         if session.status == "stopped":
             raise HTTPException(
@@ -333,20 +599,39 @@ def update_session_status(
         if session.status == "created":
             session.status = "active"
             session.started_at = now
-            session.voice_monitoring_state = "mock_active"
-            session.location_monitoring_state = "mock_active"
+            session.voice_monitoring_state = "active"
+            session.location_monitoring_state = "active"
 
     elif payload.status == "stopped":
-        if session.status == "stopped":
-            return _to_session_response(session)
+        # Finalize this session
         session.status = "stopped"
         session.ended_at = now
         if session.started_at is not None:
             started = _to_ist(session.started_at)
-            assert started is not None
-            session.duration_seconds = max(0, int((now - started).total_seconds()))
-        session.voice_monitoring_state = "mock_stopped"
-        session.location_monitoring_state = "mock_stopped"
+            if started:
+                session.duration_seconds = max(0, int((now - started).total_seconds()))
+        session.voice_monitoring_state = "stopped"
+        session.location_monitoring_state = "stopped"
+
+        # Also finalize any other active sessions for this user to guarantee clean state
+        stale_active = (
+            db.query(SafetySession)
+            .filter(
+                SafetySession.user_id == current_user.id,
+                SafetySession.id != session.id,
+                SafetySession.status == "active",
+            )
+            .all()
+        )
+        for st in stale_active:
+            st.status = "stopped"
+            st.ended_at = now
+            if st.started_at is not None:
+                started = _to_ist(st.started_at)
+                if started:
+                    st.duration_seconds = max(0, int((now - started).total_seconds()))
+            st.voice_monitoring_state = "stopped"
+            st.location_monitoring_state = "stopped"
 
     db.commit()
     db.refresh(session)

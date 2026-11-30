@@ -1,8 +1,9 @@
 """Pydantic request and response schemas for D1 Safety Session & User Management."""
 
+import re
 from datetime import datetime
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class RegisterRequest(BaseModel):
@@ -34,23 +35,31 @@ class UserResponse(BaseModel):
     updated_at: datetime
     total_sessions: int = 0
     contacts_count: int = 0
+    active_session_id: str | None = None
+    active_session_started_at: datetime | None = None
+    last_session_at: datetime | None = None
 
 
 class ContactCreateRequest(BaseModel):
-    """Payload to create an emergency contact."""
+    """Payload to link a registered Himmat user as a trusted emergency contact."""
 
-    name: str = Field(..., min_length=1, max_length=120)
+    email: str = Field(..., min_length=3, max_length=255)
     relationship_type: str = Field(..., min_length=1, max_length=80)
-    phone: str = Field(..., min_length=4, max_length=32)
     is_primary: bool = False
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_format(cls, v: str) -> str:
+        cleaned = v.strip().lower()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", cleaned):
+            raise ValueError("Please enter a valid email address.")
+        return cleaned
 
 
 class ContactUpdateRequest(BaseModel):
-    """Payload to update an emergency contact."""
+    """Payload to update an emergency contact relationship or primary flag."""
 
-    name: str | None = Field(default=None, min_length=1, max_length=120)
     relationship_type: str | None = Field(default=None, min_length=1, max_length=80)
-    phone: str | None = Field(default=None, min_length=4, max_length=32)
     is_primary: bool | None = None
 
 
@@ -61,12 +70,42 @@ class ContactResponse(BaseModel):
 
     id: str
     user_id: str
+    contact_user_id: str | None = None
     name: str
+    email: str | None = None
     relationship_type: str
-    phone: str
+    phone: str | None = None
     is_primary: bool
     created_at: datetime
     updated_at: datetime
+
+
+class DeviceRegisterRequest(BaseModel):
+    """Payload to register a mobile/web push notification device token."""
+
+    device_token: str = Field(..., min_length=4, max_length=512)
+    platform: Literal["android", "ios", "web"] = "android"
+    device_label: str | None = Field(default=None, max_length=120)
+
+
+class DeviceUnregisterRequest(BaseModel):
+    """Payload to unregister a push device token on logout."""
+
+    device_token: str = Field(..., min_length=4, max_length=512)
+
+
+class DeviceResponse(BaseModel):
+    """Registered push device response."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    user_id: str
+    platform: str
+    appwrite_target_id: str
+    device_label: str | None = None
+    is_active: bool
+    last_seen_at: datetime
 
 
 class SessionCreateRequest(BaseModel):

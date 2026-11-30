@@ -109,36 +109,6 @@ export function RiskMonitoringCard({
         </div>
       </div>
 
-      {/* Explicit Toggle for Technical Details */}
-      <div className="flex items-center justify-between pt-1">
-        <button
-          type="button"
-          onClick={() => setShowTechnical((prev) => !prev)}
-          aria-expanded={showTechnical}
-          className="inline-flex items-center gap-1.5 font-body text-label-sm font-semibold text-light-on-surface-variant hover:text-[#1E1E1E] cursor-pointer"
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{showTechnical ? 'Hide technical details' : 'Show technical details'}</span>
-          {showTechnical ? (
-            <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-          )}
-        </button>
-
-        {showTechnical && onSimulateD2Chunk && (
-          <button
-            type="button"
-            onClick={onSimulateD2Chunk}
-            disabled={isEvaluating}
-            className="text-label-sm font-mono font-semibold text-[#1E1E1E] underline cursor-pointer disabled:opacity-50"
-            title="Test with D2 sample evidence payload"
-          >
-            Test D2 Chunk
-          </button>
-        )}
-      </div>
-
       {/* Technical Details Drawer (Hidden unless explicitly selected) */}
       {showTechnical && (
         <div className="flex flex-col gap-gutter-md pt-3 border-t-2 border-light-outline-variant animate-in fade-in">

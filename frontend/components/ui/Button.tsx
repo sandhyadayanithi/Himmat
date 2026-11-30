@@ -34,6 +34,7 @@ export function Button({
   className = '',
   children,
   type = 'button',
+  disabled,
   ...props
 }: ButtonProps) {
   const sizeClass = variant === 'icon' ? '' : SIZE_CLASSES[size];
@@ -42,7 +43,10 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-gutter-sm rounded-lg font-body transition-all duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E1E1E] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none cursor-pointer ${VARIANT_CLASSES[variant]} ${sizeClass} ${widthClass} ${className}`}
+      disabled={disabled}
+      className={`inline-flex items-center justify-center gap-gutter-sm rounded-lg font-body transition-all duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E1E1E] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none disabled:shadow-none ${
+        disabled ? 'cursor-not-allowed' : 'cursor-pointer'
+      } ${VARIANT_CLASSES[variant]} ${sizeClass} ${widthClass} ${className}`}
       {...props}
     >
       {children}

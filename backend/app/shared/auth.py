@@ -68,3 +68,14 @@ def get_current_user(
             detail="User profile not found. Call POST /api/v1/auth/register first.",
         )
     return user
+
+
+def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+):
+    """Resolve authenticated User if Bearer token is provided, else return None."""
+    if credentials is None or not credentials.credentials:
+        return None
+    claims = get_current_firebase_claims(credentials=credentials)
+    return get_current_user(claims=claims, db=db)

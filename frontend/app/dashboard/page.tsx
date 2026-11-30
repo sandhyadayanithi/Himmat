@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
-import { Sparkles, X } from 'lucide-react';
+import { AlertTriangle, BellRing, CheckCircle2, ExternalLink, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import {
   HIMMAT_SAFETY_STATE_EVENT,
@@ -16,7 +17,6 @@ import { StatsCard } from '@/components/dashboard/StatsCard';
 import { SafetyTips } from '@/components/dashboard/SafetyTips';
 import { LocationMapCard, type GpsStatusState } from '@/components/dashboard/LocationMapCard';
 import { RiskMonitoringCard } from '@/components/dashboard/RiskMonitoringCard';
-import { DiscreetSafetyCheckModal } from '@/components/dashboard/DiscreetSafetyCheckModal';
 import { EmergencyAlertStatusCard } from '@/components/dashboard/EmergencyAlertStatusCard';
 import { PermissionRecoveryBanner } from '@/components/dashboard/PermissionRecoveryBanner';
 import { VoiceModuleContainer } from '@/features/voice-intelligence/components/VoiceModuleContainer';
@@ -34,12 +34,19 @@ import {
 } from '@/lib/auth-storage';
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient, type ApiContact } from '@/lib/api-client';
-import { pushNotificationService } from '@/lib/push-notification-service';
+import {
+  HIMMAT_INCOMING_PUSH_EVENT,
+  pushNotificationService,
+} from '@/lib/push-notification-service';
+import { HIMMAT_ALERTS_UPDATED_EVENT } from '@/lib/use-incoming-alerts';
 import {
   clearPersistedSession,
+  loadCachedStats,
   loadPersistedSession,
+  saveCachedStats,
   savePersistedSession,
 } from '@/lib/session-db';
+import { formatLocalTime } from '@/lib/time';
 import {
   haversineDistanceMeters,
   isValidCoordinates,
@@ -52,6 +59,7 @@ import type {
   DashboardStat,
   EmergencyAlertItem,
   EmergencyContact,
+  IncomingAlertItem,
   LocationTelemetry,
   PermissionStatusState,
   RiskEvaluationResult,
@@ -73,7 +81,7 @@ function mapApiContact(c: ApiContact, index: number): EmergencyContact {
     phone: c.phone,
     initials,
     avatarTone: c.is_primary ? 'primary' : tones[index % tones.length],
-    notificationStatus: 'DELIVERED',
+    notificationStatus: 'CREATED',
     fcmToken: `fcm_token_${c.id}`,
   };
 }
@@ -82,7 +90,42 @@ export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<UserProfile>(MOCK_USER);
   const [contacts, setContacts] = useState<EmergencyContact[]>([]);
-  const [stats, setStats] = useState<DashboardStat[]>(MOCK_STATS);
+  const [stats, setStats] = useState<DashboardStat[]>(() => {
+    const cached = typeof window !== 'undefined' ? loadCachedStats() : null;
+    if (cached) {
+      return [
+        {
+          id: 'sessions',
+          label: 'Safety Sessions',
+          value: `${cached.total_sessions} total ${cached.total_sessions === 1 ? 'session' : 'sessions'}`,
+          icon: 'shield',
+          tone: 'primary',
+        },
+        {
+          id: 'contacts',
+          label: 'Emergency Contacts',
+          value: `${cached.contacts_count} trusted ${cached.contacts_count === 1 ? 'contact' : 'contacts'}`,
+          icon: 'users',
+          tone: 'secondary',
+        },
+        {
+          id: 'last-check',
+          label: 'Last Safety Check',
+          value: cached.last_session_at
+            ? new Date(cached.last_session_at).toLocaleString('en-IN', {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              })
+            : 'No checks yet',
+          icon: 'check',
+          tone: 'success',
+        },
+      ];
+    }
+    return MOCK_STATS;
+  });
   const [safetyStatus, setSafetyStatus] = useState<SafetyModeStatus>('inactive');
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -125,9 +168,109 @@ export default function DashboardPage() {
   const [riskEvaluation, setRiskEvaluation] = useState<RiskEvaluationResult | null>(null);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
 
-  // D3: Safety Confirmation & Alerts State
-  const [isSafetyCheckOpen, setIsSafetyCheckOpen] = useState<boolean>(false);
+  // D3: Alerts & Top-level Notification State
+  const ALERT_CARD_TTL_MS = 120_000;
+  const ALERT_BANNER_STORAGE_KEY = 'hershield_active_alert_banner';
   const [activeAlert, setActiveAlert] = useState<EmergencyAlertItem | null>(null);
+  const [incomingAlerts, setIncomingAlerts] = useState<IncomingAlertItem[]>([]);
+  const [dismissedBannerAlertIds, setDismissedBannerAlertIds] = useState<string[]>([]);
+  const [alertExpiresAt, setAlertExpiresAt] = useState<number | null>(null);
+  const [alertRemainingSeconds, setAlertRemainingSeconds] = useState<number | null>(null);
+  const [topNotification, setTopNotification] = useState<{
+    message: string;
+    tone: 'success' | 'error' | 'warning';
+  } | null>(null);
+
+  // Persist 2-minute dashboard card visibility across navigation without cancelling SOS
+  useEffect(() => {
+    if (!activeAlert || activeAlert.status === 'RESOLVED' || !alertExpiresAt) {
+      setAlertRemainingSeconds(null);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const remainingMs = alertExpiresAt - Date.now();
+      if (remainingMs <= 0) {
+        setAlertRemainingSeconds(0);
+        setActiveAlert(null);
+        setAlertExpiresAt(null);
+      } else {
+        setAlertRemainingSeconds(Math.ceil(remainingMs / 1000));
+      }
+    };
+
+    updateRemaining();
+    const interval = setInterval(updateRemaining, 1000);
+    return () => clearInterval(interval);
+  }, [activeAlert, alertExpiresAt]);
+
+  // Poll backend for active alert lifecycle updates (UNACKNOWLEDGED -> ACKNOWLEDGED, contact responses)
+  useEffect(() => {
+    if (!activeAlert || activeAlert.status === 'RESOLVED') return;
+
+    const pollActiveAlert = async () => {
+      try {
+        const res = await apiClient.listMyAlerts(5);
+        const updated = (res.alerts || []).find((a) => a.alert_id === activeAlert.alert_id);
+        if (!updated) return;
+
+        const prevJson = JSON.stringify({
+          status: activeAlert.status,
+          notifs: (activeAlert.notifications || []).map((n) => ({ s: n.status, a: n.acknowledged_at })),
+        });
+        const nextJson = JSON.stringify({
+          status: updated.status,
+          notifs: (updated.notifications || []).map((n) => ({ s: n.status, a: n.acknowledged_at })),
+        });
+        if (prevJson !== nextJson) {
+          setActiveAlert(updated);
+        }
+      } catch {
+        // Ignore transient polling failures
+      }
+    };
+
+    const pollTimer = setInterval(pollActiveAlert, 4000);
+    window.addEventListener(HIMMAT_ALERTS_UPDATED_EVENT, pollActiveAlert);
+
+    return () => {
+      clearInterval(pollTimer);
+      window.removeEventListener(HIMMAT_ALERTS_UPDATED_EVENT, pollActiveAlert);
+    };
+  }, [activeAlert]);
+
+  // Refresh incoming emergency alerts when a foreground push arrives, alerts are updated, or periodically
+  useEffect(() => {
+    const refreshIncoming = () => {
+      void apiClient
+        .listIncomingAlerts(20)
+        .then((res) => setIncomingAlerts(res.alerts || []))
+        .catch(() => undefined);
+    };
+
+    window.addEventListener(HIMMAT_INCOMING_PUSH_EVENT, refreshIncoming);
+    window.addEventListener(HIMMAT_ALERTS_UPDATED_EVENT, refreshIncoming);
+
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        refreshIncoming();
+      }
+    }, 15000);
+
+    return () => {
+      window.removeEventListener(HIMMAT_INCOMING_PUSH_EVENT, refreshIncoming);
+      window.removeEventListener(HIMMAT_ALERTS_UPDATED_EVENT, refreshIncoming);
+      clearInterval(interval);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!topNotification) return;
+    const timer = setTimeout(() => {
+      setTopNotification(null);
+    }, 10000);
+    return () => clearTimeout(timer);
+  }, [topNotification]);
 
   // Recover persisted active session & last known location on mount
   useEffect(() => {
@@ -240,13 +383,64 @@ export default function DashboardPage() {
       saveMockSession(profile);
 
       try {
-        const [me, apiContacts, apiSessions] = await Promise.all([
+        const [me, apiContacts, apiSessions, myAlertsRes, incomingRes] = await Promise.all([
           apiClient.getMe(),
           apiClient.listContacts(),
           apiClient.listSessions(),
+          apiClient.listMyAlerts(5).catch(() => ({ total: 0, alerts: [] })),
+          apiClient.listIncomingAlerts(20).catch(() => ({ total: 0, alerts: [] })),
         ]);
 
-        setUser(createUserFromAuth(me.email, me.full_name));
+        setIncomingAlerts(incomingRes.alerts || []);
+
+        // Register push device automatically if permission is already granted
+        void pushNotificationService.getPermissionState().then((perm) => {
+          if (perm === 'granted') {
+            setNotificationPermission('granted');
+            void pushNotificationService.registerSubscription(me.id);
+          }
+        });
+
+        // Restore unresolved alert card only if its 2-minute visibility window is still active
+        const latestAlert = (myAlertsRes.alerts || []).find((a) => a.status !== 'RESOLVED');
+        if (latestAlert) {
+          let expiresAt: number | null = null;
+          try {
+            const raw = localStorage.getItem(ALERT_BANNER_STORAGE_KEY);
+            if (raw) {
+              const parsed = JSON.parse(raw) as { alertId?: string; expiresAt?: number };
+              if (parsed.alertId === latestAlert.alert_id && typeof parsed.expiresAt === 'number') {
+                expiresAt = parsed.expiresAt;
+              }
+            }
+          } catch {
+            // Ignore malformed storage
+          }
+
+          if (expiresAt === null && latestAlert.created_at) {
+            const createdMs = Date.parse(latestAlert.created_at);
+            if (!Number.isNaN(createdMs)) {
+              expiresAt = createdMs + ALERT_CARD_TTL_MS;
+              try {
+                localStorage.setItem(
+                  ALERT_BANNER_STORAGE_KEY,
+                  JSON.stringify({ alertId: latestAlert.alert_id, expiresAt })
+                );
+              } catch {
+                // Ignore storage quota errors
+              }
+            }
+          }
+
+          if (expiresAt && expiresAt > Date.now()) {
+            setActiveAlert(latestAlert);
+            setAlertExpiresAt(expiresAt);
+          }
+        }
+
+        const syncedUser = createUserFromAuth(me.email, me.full_name, me.id);
+        setUser(syncedUser);
+        saveMockSession(syncedUser);
         setContacts(apiContacts.map(mapApiContact));
         setStats([
           {
@@ -616,7 +810,7 @@ export default function DashboardPage() {
           status: 'active',
           startedAt: nowIso,
           endedAt: null,
-          voiceMonitoringState: 'mock_active',
+          voiceMonitoringState: 'active',
           locationMonitoringState: 'active',
           updatedAt: nowIso,
         });
@@ -705,12 +899,14 @@ export default function DashboardPage() {
         const result = await apiClient.evaluateRisk(d2Payload);
         setRiskEvaluation(result);
 
-        if (result.recommended_action === 'SAFETY_CHECK') {
-          setIsSafetyCheckOpen(true);
-        } else if (result.recommended_action === 'EMERGENCY_ALERT') {
-          handleTriggerEmergency(
+        if (
+          result.recommended_action === 'SAFETY_CHECK' ||
+          result.recommended_action === 'EMERGENCY_ALERT' ||
+          result.risk_level === 'HIGH'
+        ) {
+          void handleTriggerEmergency(
             'AUTOMATIC_VOICE_RISK',
-            'High sustained distress acoustic/voice confirmation'
+            `Automatic distress detected (${result.risk_level} risk)`
           );
         }
       } catch (err) {
@@ -796,13 +992,15 @@ export default function DashboardPage() {
       const result = await apiClient.evaluateRisk(d2Payload);
       setRiskEvaluation(result);
 
-      // Graduated Escalation: If recommended action is SAFETY_CHECK, open discreet confirmation
-      if (result.recommended_action === 'SAFETY_CHECK') {
-        setIsSafetyCheckOpen(true);
-      } else if (result.recommended_action === 'EMERGENCY_ALERT') {
-        handleTriggerEmergency(
+      // Automatic distress detection: immediately trigger SOS alert without confirmation modal
+      if (
+        result.recommended_action === 'SAFETY_CHECK' ||
+        result.recommended_action === 'EMERGENCY_ALERT' ||
+        result.risk_level === 'HIGH'
+      ) {
+        void handleTriggerEmergency(
           'AUTOMATIC_VOICE_RISK',
-          'High sustained distress acoustic/voice confirmation'
+          `Automatic distress detected (${result.risk_level} risk)`
         );
       }
     } catch (err) {
@@ -812,64 +1010,69 @@ export default function DashboardPage() {
     }
   };
 
-  // Safety Confirmation Handlers
-  const handleConfirmSafe = async (pin?: string) => {
-    setIsSafetyCheckOpen(false);
-    const currSess = activeSessionId || 'session_hershield_demo';
-    await apiClient.respondSafetyCheck({
-      session_id: currSess,
-      response: 'SAFE',
-      pin,
-    });
-    setRiskEvaluation((prev) =>
-      prev
-        ? {
-            ...prev,
-            risk_level: 'LOW',
-            risk_score: 0.12,
-            recommended_action: 'MONITOR',
-          }
-        : null
-    );
-  };
-
-  const handleTriggerDuress = async (pin?: string) => {
-    setIsSafetyCheckOpen(false);
-    const currSess = activeSessionId || 'session_hershield_demo';
-    await apiClient.respondSafetyCheck({
-      session_id: currSess,
-      response: 'DURESS',
-      pin,
-    });
-    handleTriggerEmergency(
-      'DURESS_TRIGGER',
-      'Discreet duress code activated during safety check'
-    );
-  };
-
-  const handleSafetyCheckTimeout = async () => {
-    setIsSafetyCheckOpen(false);
-    const currSess = activeSessionId || 'session_hershield_demo';
-    // Non-response policy: Non-response alone is NOT treated as proof of danger!
-    await apiClient.respondSafetyCheck({
-      session_id: currSess,
-      response: 'TIMEOUT',
-    });
-    setComingSoonFeature(
-      'Notice: Check-in was missed. Elevated monitoring active without false emergency dispatch.'
-    );
-  };
-
-  // Emergency Alert Triggers (Location-aware with safe fallback when location unavailable)
+  // Emergency Alert Triggers (Fetches fresh GPS if needed, dispatches notifications & shows top notification)
   const handleTriggerEmergency = async (
     triggerSource: string = 'MANUAL_SOS',
-    notes: string = 'Manual SOS button activated'
+    notes: string = 'Immediate SOS Trigger clicked'
   ) => {
+    // Immediate SOS trigger requires valid location, matching Start Safety Mode
+    if (triggerSource === 'MANUAL_SOS' && !canActivateSafetyMode) {
+      console.warn('Immediate SOS Trigger blocked: Location permission and active GPS tracking are required.');
+      return;
+    }
+
     const currSess = activeSessionId || 'session_hershield_demo';
-    const locationAvailable = hasValidLocation && location !== null;
+    let targetLat: number | null = hasValidLocation && location ? location.latitude : null;
+    let targetLng: number | null = hasValidLocation && location ? location.longitude : null;
+    let targetAddress: string | null = identifiedAddress || null;
+    let locationErrorReason: string | null = null;
+
+    // Immediately attempt fresh GPS fix if coordinates are not currently held or live tracking is inactive
+    if (
+      (targetLat === null || targetLng === null || !isLiveTracking) &&
+      typeof navigator !== 'undefined' &&
+      'geolocation' in navigator
+    ) {
+      try {
+        const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 3500,
+            maximumAge: 10000,
+          });
+        });
+        if (isValidCoordinates(pos.coords.latitude, pos.coords.longitude)) {
+          targetLat = pos.coords.latitude;
+          targetLng = pos.coords.longitude;
+          if (!targetAddress) {
+            try {
+              const geo = await reverseGeocodeDetailed(targetLat, targetLng);
+              if (geo.address) targetAddress = geo.address;
+            } catch {
+              // Address optional; coordinates still available
+            }
+          }
+        }
+      } catch (geoErr: any) {
+        locationErrorReason =
+          geoErr?.code === 1
+            ? 'Location permission denied'
+            : geoErr?.code === 3
+            ? 'GPS request timed out'
+            : 'GPS coordinates unavailable';
+      }
+    } else if (targetLat === null || targetLng === null) {
+      locationErrorReason = 'Geolocation not supported or unavailable';
+    }
+
+    const locationAvailable = targetLat !== null && targetLng !== null;
+    const mapsLink = locationAvailable
+      ? `https://maps.google.com/?q=${targetLat},${targetLng}`
+      : null;
+
     const finalNotes = locationAvailable
-      ? identifiedAddress
-        ? `${notes} (Location: ${identifiedAddress})`
+      ? targetAddress
+        ? `${notes} (Location: ${targetAddress})`
         : notes
       : `${notes} — Location unavailable; SOS dispatched without GPS coordinates`;
 
@@ -879,25 +1082,110 @@ export default function DashboardPage() {
           session_id: currSess,
           severity: 'HIGH',
           trigger_source: triggerSource,
-          latitude: locationAvailable ? location.latitude : null,
-          longitude: locationAvailable ? location.longitude : null,
+          user_id: user?.id,
+          user_name: user?.name,
+          latitude: targetLat,
+          longitude: targetLng,
+          address: targetAddress,
+          maps_link: mapsLink,
           notes: finalNotes,
           idempotency_key: `sos_${currSess}_${Date.now()}`,
         }),
         apiClient.listContacts().catch(() => null),
       ]);
+
       if (latestContacts) {
         setContacts(latestContacts.map(mapApiContact));
       }
-      setActiveAlert({
-        ...alert,
-        address: alert.address ?? (locationAvailable ? identifiedAddress : null),
-      });
-      if (!locationAvailable) {
-        setComingSoonFeature(
-          'SOS Alert dispatched! Note: GPS location was unavailable and could not be attached.'
-        );
+
+      const notifications = alert.notifications || [];
+      const totalContacts = notifications.length;
+
+      // 1. Zero trusted contacts -> redirect to add contacts
+      if (totalContacts === 0 || alert.status === 'NO_CONTACTS') {
+        const guidanceMsg =
+          "You haven't added any trusted contacts yet. Add someone you trust so Himmat can notify them during an emergency.";
+        try {
+          sessionStorage.setItem('himmat_contacts_banner', guidanceMsg);
+          localStorage.removeItem(ALERT_BANNER_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        setActiveAlert(null);
+        setAlertExpiresAt(null);
+        setTopNotification({
+          tone: 'warning',
+          message: guidanceMsg,
+        });
+        router.push('/contacts?reason=no_contacts&add=true');
+        return;
       }
+
+      const resolvedAlert: EmergencyAlertItem = {
+        ...alert,
+        address: alert.address ?? targetAddress,
+      };
+      const expiresAt = Date.now() + ALERT_CARD_TTL_MS;
+      try {
+        localStorage.setItem(
+          ALERT_BANNER_STORAGE_KEY,
+          JSON.stringify({ alertId: resolvedAlert.alert_id, expiresAt })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      setActiveAlert(resolvedAlert);
+      setAlertExpiresAt(expiresAt);
+
+      const successfulNotifs = notifications.filter(
+        (n) => n.status !== 'FAILED' && n.status !== 'PUSH_FAILED'
+      );
+      const failedNotifs = notifications.filter(
+        (n) => n.status === 'FAILED' || n.status === 'PUSH_FAILED'
+      );
+      const successfulCount = successfulNotifs.length;
+      const failedCount = failedNotifs.length;
+
+      // 2. Complete notification delivery failure
+      if (successfulCount === 0 && (failedCount > 0 || alert.status === 'FAILED')) {
+        setTopNotification({
+          tone: 'error',
+          message:
+            'SOS alert created, but notification delivery failed. Please check your trusted contacts.',
+        });
+      }
+      // 3. Partial notification delivery
+      else if (successfulCount > 0 && failedCount > 0) {
+        const notifWord = successfulCount === 1 ? 'notification' : 'notifications';
+        const msg = locationAvailable
+          ? `Location fetched successfully. SOS alert ${notifWord} sent to ${successfulCount} of ${totalContacts} trusted contacts.`
+          : `Location could not be fetched. SOS alert ${notifWord} sent to ${successfulCount} of ${totalContacts} trusted contacts.`;
+        setTopNotification({
+          tone: 'warning',
+          message: msg,
+        });
+      }
+      // 4. Complete successful delivery
+      else if (locationAvailable) {
+        const message =
+          successfulCount === 1
+            ? 'Location fetched successfully. SOS alert notification sent to 1 trusted contact.'
+            : `Location fetched successfully. SOS alert notifications sent to ${successfulCount} trusted contacts.`;
+        setTopNotification({
+          tone: 'success',
+          message,
+        });
+      } else {
+        const message =
+          successfulCount === 1
+            ? 'Location could not be fetched, but SOS alert notification sent to 1 trusted contact.'
+            : `Location could not be fetched, but SOS alert notifications sent to ${successfulCount} trusted contacts.`;
+        setTopNotification({
+          tone: 'warning',
+          message,
+        });
+      }
+
       setRiskEvaluation((prev) =>
         prev
           ? {
@@ -910,12 +1198,25 @@ export default function DashboardPage() {
       );
     } catch (err) {
       console.error('Failed to trigger alert:', err);
+      const errMsg =
+        err instanceof Error ? err.message : 'Unable to reach emergency alert service';
+      setTopNotification({
+        tone: 'error',
+        message: `Failed to send SOS alert: ${errMsg}`,
+      });
     }
   };
 
   const handleResolveAlert = async (alertId: string, notes?: string) => {
     await apiClient.resolveAlert(alertId, notes || 'User confirmed safe');
+    try {
+      localStorage.removeItem(ALERT_BANNER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     setActiveAlert(null);
+    setAlertExpiresAt(null);
+    setAlertRemainingSeconds(null);
     setRiskEvaluation((prev) =>
       prev
         ? {
@@ -932,13 +1233,14 @@ export default function DashboardPage() {
     setContacts((prev) =>
       prev.map((c) =>
         c.id === contactId
-          ? { ...c, notificationStatus: 'DELIVERED', lastPingAt: new Date().toISOString() }
+          ? { ...c, notificationStatus: 'SENT', lastPingAt: new Date().toISOString() }
           : c
       )
     );
   };
 
   const handleLogout = async () => {
+    await pushNotificationService.unsubscribe();
     const auth = getFirebaseAuth();
     if (auth) {
       await signOut(auth).catch(() => undefined);
@@ -980,12 +1282,67 @@ export default function DashboardPage() {
     };
   }, []);
 
+  const unacknowledgedIncomingCount = incomingAlerts.filter(
+    (a) => a.alert_status !== 'RESOLVED' && a.notification_status !== 'ACKNOWLEDGED'
+  ).length;
+
+  const activeUnacknowledgedIncoming = incomingAlerts.filter(
+    (a) =>
+      a.alert_status !== 'RESOLVED' &&
+      a.notification_status !== 'ACKNOWLEDGED' &&
+      !dismissedBannerAlertIds.includes(a.alert_id)
+  );
+
   return (
     <div className="min-h-screen flex flex-col bg-paper-grid">
       <Header
         user={user}
         onLogout={handleLogout}
+        unacknowledgedAlertsCount={unacknowledgedIncomingCount}
       />
+
+      {/* Non-blocking Top-Level SOS / Distress Notification Banner */}
+      {topNotification && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="max-w-6xl w-full mx-auto px-gutter-md sm:px-gutter-lg pt-gutter-md"
+        >
+          <div
+            className={`rounded-xl border-2 border-[#1E1E1E] shadow-editorial-sm px-gutter-md py-3 flex items-center justify-between gap-gutter-sm ${
+              topNotification.tone === 'success'
+                ? 'bg-emerald-50 text-emerald-950'
+                : topNotification.tone === 'warning'
+                ? 'bg-amber-50 text-amber-950'
+                : 'bg-red-50 text-red-950'
+            }`}
+          >
+            <div className="flex items-center gap-gutter-sm">
+              {topNotification.tone === 'success' ? (
+                <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" aria-hidden="true" />
+              ) : (
+                <AlertTriangle
+                  className={`w-5 h-5 shrink-0 ${
+                    topNotification.tone === 'warning' ? 'text-amber-700' : 'text-red-700'
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
+              <p className="font-body text-sm sm:text-base font-bold">
+                {topNotification.message}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTopNotification(null)}
+              aria-label="Dismiss notification"
+              className="p-1 rounded-md hover:bg-black/5 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Permission Recovery Banner (when Geolocation or Push is Denied) */}
       <div className="max-w-6xl w-full mx-auto px-gutter-md sm:px-gutter-lg pt-gutter-md">
@@ -1027,6 +1384,74 @@ export default function DashboardPage() {
 
       {/* Main Dashboard Content */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-md sm:py-gutter-lg flex flex-col gap-gutter-lg pb-24">
+        {/* Compact, Prominent Incoming SOS Alert Banner (Dismissible, doesn't cancel alert) */}
+        {activeUnacknowledgedIncoming.length > 0 && (
+          <section
+            role="alert"
+            aria-label="Active emergency notification"
+            className="rounded-xl border-2 border-[#1E1E1E] bg-danger-tint shadow-editorial px-4 py-3 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in"
+          >
+            <div className="flex items-start sm:items-center gap-3">
+              <span className="w-9 h-9 rounded-lg bg-sos-coral border-2 border-[#1E1E1E] text-white flex items-center justify-center shrink-0 animate-pulse">
+                <BellRing className="w-5 h-5" aria-hidden="true" />
+              </span>
+              <div className="flex flex-col">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-serif font-bold text-base sm:text-lg text-on-danger">
+                    Emergency SOS from {activeUnacknowledgedIncoming[0].sender_name}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-sos-coral text-white font-mono text-[11px] font-bold border border-[#1E1E1E]">
+                    {activeUnacknowledgedIncoming[0].severity}
+                  </span>
+                  {activeUnacknowledgedIncoming.length > 1 && (
+                    <span className="px-2 py-0.5 rounded bg-pastel-butter text-[#1E1E1E] font-mono text-[11px] font-bold border border-[#1E1E1E]">
+                      +{activeUnacknowledgedIncoming.length - 1} more
+                    </span>
+                  )}
+                </div>
+                <p className="font-body text-xs text-light-on-surface-variant flex flex-wrap items-center gap-1.5 mt-0.5">
+                  <span>
+                    Immediate assistance requested ·{' '}
+                    {activeUnacknowledgedIncoming[0].created_at
+                      ? formatLocalTime(activeUnacknowledgedIncoming[0].created_at)
+                      : 'Just now'}
+                  </span>
+                  {activeUnacknowledgedIncoming[0].address &&
+                    activeUnacknowledgedIncoming[0].address !== 'Location unavailable' && (
+                      <span className="font-medium text-[#1E1E1E]">
+                        · {activeUnacknowledgedIncoming[0].address}
+                      </span>
+                    )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+              <Link
+                href={`/alerts?id=${encodeURIComponent(activeUnacknowledgedIncoming[0].alert_id)}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border-2 border-[#1E1E1E] shadow-editorial-sm font-body text-xs font-bold text-[#1E1E1E] hover:bg-pastel-butter transition-colors"
+              >
+                <span>View SOS</span>
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setDismissedBannerAlertIds((prev) => [
+                    ...prev,
+                    activeUnacknowledgedIncoming[0].alert_id,
+                  ]);
+                }}
+                aria-label="Dismiss banner"
+                title="Dismiss banner"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/80 border-2 border-[#1E1E1E] text-[#1E1E1E] hover:bg-light-surface-container transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </section>
+        )}
+
         {/* 1. Header & Welcome section */}
         <WelcomeSection />
 
@@ -1051,36 +1476,46 @@ export default function DashboardPage() {
           }}
         />
 
-        {/* 3. Safety Mode & Urgent SOS activation card */}
-        <SafetyModeCard
-          status={safetyStatus}
-          elapsedSeconds={elapsedSeconds}
-          canActivate={canActivateSafetyMode}
-          activationRequirementMessage={activationRequirementMessage}
-          onEnableLocation={
-            locationPermission !== 'denied' && locationPermission !== 'unsupported'
-              ? () => startLocationWatch()
-              : undefined
-          }
-          voiceMonitoring={{
-            label: 'Voice',
-            detail: isSafetyActive ? 'Listening' : 'Standby',
-            isMock: false,
-            active: isSafetyActive,
-          }}
-          locationMonitoring={{
-            label: 'Location',
-            detail: isLiveTracking && hasValidLocation
-              ? 'Live GPS'
-              : hasValidLocation
-              ? 'Saved'
-              : 'Waiting',
-            isMock: false,
-            active: isLiveTracking && hasValidLocation,
-          }}
-          onToggle={handleToggleSafetyMode}
-          onTriggerSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Hero urgent SOS button clicked')}
-        />
+        {/* 3. Safety Mode & Urgent SOS activation card + Connected Emergency Alert Active card */}
+        <div className="flex flex-col gap-3">
+          <SafetyModeCard
+            status={safetyStatus}
+            elapsedSeconds={elapsedSeconds}
+            canActivate={canActivateSafetyMode}
+            activationRequirementMessage={activationRequirementMessage}
+            onEnableLocation={
+              locationPermission !== 'denied' && locationPermission !== 'unsupported'
+                ? () => startLocationWatch()
+                : undefined
+            }
+            voiceMonitoring={{
+              label: 'Voice',
+              detail: isSafetyActive ? 'Listening' : 'Standby',
+              isMock: false,
+              active: isSafetyActive,
+            }}
+            locationMonitoring={{
+              label: 'Location',
+              detail: isLiveTracking && hasValidLocation
+                ? 'Live GPS'
+                : hasValidLocation
+                ? 'Saved'
+                : 'Waiting',
+              isMock: false,
+              active: isLiveTracking && hasValidLocation,
+            }}
+            onToggle={handleToggleSafetyMode}
+            onTriggerSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Hero urgent SOS button clicked')}
+          />
+
+          {activeAlert && activeAlert.status !== 'RESOLVED' && (
+            <EmergencyAlertStatusCard
+              activeAlert={activeAlert}
+              remainingSeconds={alertRemainingSeconds}
+              onResolveAlert={handleResolveAlert}
+            />
+          )}
+        </div>
 
         {/* 4. Live Safety Status */}
         <RiskMonitoringCard
@@ -1097,15 +1532,6 @@ export default function DashboardPage() {
           onAnalysisComplete={handleVoiceAnalysisComplete}
         />
 
-        {/* 6. Emergency Alert Status */}
-        <EmergencyAlertStatusCard
-          activeAlert={activeAlert}
-          location={location}
-          identifiedAddress={identifiedAddress}
-          onResolveAlert={handleResolveAlert}
-          onTriggerManualSOS={() => handleTriggerEmergency('MANUAL_SOS', 'Manual SOS button clicked')}
-        />
-
         {/* 7. Quick Status Cards and Safety Tips */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-start">
           <div className="lg:col-span-2">
@@ -1120,23 +1546,6 @@ export default function DashboardPage() {
           <SafetyTips tips={MOCK_SAFETY_TIPS} />
         </div>
       </main>
-
-      {/* Discreet Safety Confirmation Modal (Safety Check-in) */}
-      <DiscreetSafetyCheckModal
-        isOpen={isSafetyCheckOpen}
-        timeoutSeconds={45}
-        onConfirmSafe={handleConfirmSafe}
-        onTriggerDuress={handleTriggerDuress}
-        onRequestHelp={() => {
-          setIsSafetyCheckOpen(false);
-          handleTriggerEmergency('SAFETY_CHECK_TIMEOUT', 'User requested assistance during safety check');
-        }}
-        onManualSOS={() => {
-          setIsSafetyCheckOpen(false);
-          handleTriggerEmergency('MANUAL_SOS', 'Direct manual SOS triggered from safety check-in');
-        }}
-        onTimeout={handleSafetyCheckTimeout}
-      />
     </div>
   );
 }

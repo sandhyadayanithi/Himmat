@@ -15,7 +15,7 @@ function computeInitials(name: string, email: string): string {
   return email.slice(0, 2).toUpperCase() || 'HS';
 }
 
-export function createUserFromAuth(email: string, name?: string): UserProfile {
+export function createUserFromAuth(email: string, name?: string, id?: string): UserProfile {
   const displayName =
     name?.trim() ||
     email
@@ -25,7 +25,7 @@ export function createUserFromAuth(email: string, name?: string): UserProfile {
     MOCK_USER.name;
 
   return {
-    id: 'usr_mock_session',
+    id: id?.trim() || 'usr_mock_session',
     name: displayName,
     email: email.trim() || MOCK_USER.email,
     initials: computeInitials(displayName, email),

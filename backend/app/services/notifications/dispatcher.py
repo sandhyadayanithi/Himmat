@@ -1,29 +1,26 @@
-"""Multi-channel Notification Dispatcher for HERShield."""
+"""Multi-channel Notification Dispatcher for HERShield (Appwrite Push)."""
 
 import logging
 from typing import Dict, Any, List, Optional
 
-from app.services.notifications.base import BaseNotificationProvider, NotificationDeliveryResult
+from app.services.notifications.base import NotificationDeliveryResult
 from app.services.notifications.appwrite_push import AppwritePushProvider
-from app.services.notifications.bird_sms import BirdSMSProvider
 from app.services.notifications.bird_email import BirdEmailProvider
 
 logger = logging.getLogger("hershield.notifications.dispatcher")
 
 NOTIFICATION_DISCLAIMER = (
-    "Himmat dispatches alerts over best-effort network protocols (Appwrite Web Push, cellular SMS); "
-    "notifications are dispatched promptly but delivery is contingent on network coverage, carrier routing, "
-    "and device connectivity, and is not guaranteed under all conditions."
+    "Himmat dispatches push alerts over best-effort network protocols (Appwrite Push Notifications) "
+    "and persists every emergency alert in-app so trusted contacts can always view and respond."
 )
 
 
 class NotificationDispatcher:
-    """Orchestrates multi-channel emergency alert dispatches across Push, SMS, and Email."""
+    """Orchestrates emergency push dispatches and target registration via Appwrite."""
 
     def __init__(self):
-        self.push_provider: BaseNotificationProvider = AppwritePushProvider()
-        self.sms_provider: BaseNotificationProvider = BirdSMSProvider()
-        self.email_provider: BaseNotificationProvider = BirdEmailProvider()
+        self.push_provider = AppwritePushProvider()
+        self.email_provider = BirdEmailProvider()
 
     def send_push(
         self,
@@ -32,22 +29,31 @@ class NotificationDispatcher:
         body: str,
         data: Optional[Dict[str, Any]] = None,
     ) -> NotificationDeliveryResult:
-        """Send push notification via active push provider (Appwrite)."""
+        """Send push notification to a single Appwrite target."""
         return self.push_provider.send_notification(target_token, title, body, data)
 
-    def send_sms(
+    def send_push_to_targets(
         self,
-        phone_number: str,
-        message: str,
+        target_ids: List[str],
+        title: str,
+        body: str,
         data: Optional[Dict[str, Any]] = None,
     ) -> NotificationDeliveryResult:
-        """Send SMS alert via active SMS provider (Bird through Appwrite)."""
-        return self.sms_provider.send_notification(
-            target=phone_number,
-            title="[Himmat Alert]",
-            body=message,
-            data=data,
-        )
+        """Send push notification to multiple Appwrite push targets in one request."""
+        return self.push_provider.send_to_targets(target_ids, title, body, data)
+
+    def register_push_target(
+        self,
+        user_id: str,
+        device_token: str,
+        platform: str = "android",
+    ) -> tuple[Optional[str], Optional[str], Optional[str]]:
+        """Register or refresh a user's push device target in Appwrite Messaging."""
+        return self.push_provider.register_push_target(user_id, device_token, platform)
+
+    def unregister_push_target(self, appwrite_user_id: str, target_id: str) -> bool:
+        """Remove a user's push target from Appwrite Messaging on logout."""
+        return self.push_provider.unregister_push_target(appwrite_user_id, target_id)
 
     def send_email(
         self,
@@ -56,65 +62,10 @@ class NotificationDispatcher:
         body: str,
         data: Optional[Dict[str, Any]] = None,
     ) -> NotificationDeliveryResult:
-        """Send optional emergency email via Bird Email through Appwrite."""
+        """Send optional emergency email if configured."""
         return self.email_provider.send_notification(
             target=email_address,
             title=subject,
             body=body,
             data=data,
         )
-
-    def dispatch_emergency_contacts(
-        self,
-        contacts: List[Any],
-        title: str,
-        body: str,
-        data: Optional[Dict[str, Any]] = None,
-    ) -> List[NotificationDeliveryResult]:
-        """Dispatch multi-channel emergency notifications to all configured contacts.
-
-        Sends Bird SMS to each contact's phone, Appwrite Push if push target is available,
-        and optional Bird Email if email address is configured.
-        """
-        results: List[NotificationDeliveryResult] = []
-
-        for contact in contacts:
-            # 1. Primary emergency channel: Bird SMS
-            phone = getattr(contact, "phone", None) or (contact.get("phone") if isinstance(contact, dict) else None)
-            if phone:
-                sms_res = self.sms_provider.send_notification(
-                    target=phone,
-                    title=title,
-                    body=body,
-                    data=data,
-                )
-                results.append(sms_res)
-
-            # 2. Appwrite Push target (if registered for contact)
-            push_target = (
-                getattr(contact, "push_target_id", None)
-                or getattr(contact, "fcm_token", None)
-                or (contact.get("push_target_id") if isinstance(contact, dict) else None)
-                or (contact.get("fcm_token") if isinstance(contact, dict) else None)
-            )
-            if push_target:
-                push_res = self.push_provider.send_notification(
-                    target=push_target,
-                    title=title,
-                    body=body,
-                    data=data,
-                )
-                results.append(push_res)
-
-            # 3. Optional Bird Email (if contact has email)
-            email = getattr(contact, "email", None) or (contact.get("email") if isinstance(contact, dict) else None)
-            if email and self.email_provider.is_configured:
-                email_res = self.email_provider.send_notification(
-                    target=email,
-                    title=title,
-                    body=body,
-                    data=data,
-                )
-                results.append(email_res)
-
-        return results

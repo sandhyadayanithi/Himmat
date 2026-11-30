@@ -12,6 +12,9 @@ if backend_dir not in sys.path:
 os.environ["DATABASE_URL"] = "sqlite:///./test_hershield.db"
 os.environ["SQLITE_FALLBACK_URL"] = "sqlite:///./test_hershield.db"
 os.environ["FCM_MOCK_MODE"] = "true"
+os.environ["APPWRITE_API_KEY"] = ""
+os.environ["APPWRITE_PROJECT_ID"] = ""
+os.environ["APPWRITE_PUSH_PROVIDER_ID"] = ""
 
 import pytest
 from fastapi.testclient import TestClient

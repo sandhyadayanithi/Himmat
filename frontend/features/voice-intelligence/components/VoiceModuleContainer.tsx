@@ -97,24 +97,6 @@ export function VoiceModuleContainer({
       {lastResponse && (
         <VoiceAnalysisResult response={lastResponse} showTechnical={showTechnical} />
       )}
-
-      {/* Explicit Technical Details Toggle */}
-      <div className="pt-1">
-        <button
-          type="button"
-          onClick={() => setShowTechnical((prev) => !prev)}
-          aria-expanded={showTechnical}
-          className="inline-flex items-center gap-1.5 font-body text-label-sm font-semibold text-light-on-surface-variant hover:text-[#1E1E1E] cursor-pointer"
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{showTechnical ? 'Hide technical diagnostics' : 'Show technical diagnostics'}</span>
-          {showTechnical ? (
-            <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-          )}
-        </button>
-      </div>
     </Card>
   );
 }

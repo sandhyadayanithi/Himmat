@@ -8,15 +8,16 @@ import { LogOut } from 'lucide-react';
 interface SidebarProps {
   onClose: () => void;
   onLogout: () => void;
+  unacknowledgedAlertsCount?: number;
 }
 
 const NAV_ITEMS = [
-  { href: '/dashboard', label: 'Dashboard' },
   { href: '/contacts', label: 'Trusted Contacts' },
-  { href: '/profile', label: 'Profile' },
+  { href: '/history', label: 'Safety History' },
+  { href: '/alerts', label: 'SOS Alerts', isEmergency: true },
 ];
 
-export function Sidebar({ onClose, onLogout }: SidebarProps) {
+export function Sidebar({ onClose, onLogout, unacknowledgedAlertsCount = 0 }: SidebarProps) {
   const pathname = usePathname();
 
   return (
@@ -33,13 +34,23 @@ export function Sidebar({ onClose, onLogout }: SidebarProps) {
               href={item.href}
               onClick={onClose}
               aria-current={isActive ? 'page' : undefined}
-              className={`px-3.5 py-2.5 rounded-lg font-body ${
+              className={`px-3.5 py-2.5 rounded-lg font-body flex items-center justify-between ${
                 isActive
                   ? 'bg-pastel-butter border-2 border-[#1E1E1E] shadow-editorial-sm text-[#1E1E1E] text-label-lg font-semibold'
                   : 'text-light-on-surface-variant hover:bg-light-surface-container text-label-md'
               }`}
             >
-              {item.label}
+              <div className="flex items-center gap-2">
+                <span>{item.label}</span>
+              </div>
+              {item.isEmergency && unacknowledgedAlertsCount > 0 && (
+                <span
+                  className="px-2 py-0.5 rounded-full bg-sos-coral text-white font-mono text-xs font-bold border border-[#1E1E1E] animate-pulse"
+                  aria-label={`${unacknowledgedAlertsCount} unacknowledged emergency alerts`}
+                >
+                  {unacknowledgedAlertsCount}
+                </span>
+              )}
             </Link>
           );
         })}
