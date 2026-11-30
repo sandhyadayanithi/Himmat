@@ -32,6 +32,7 @@ import {
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient, type ApiSession } from '@/lib/api-client';
 import { clearPersistedSession, saveCachedStats } from '@/lib/session-db';
+import { pushNotificationService } from '@/lib/push-notification-service';
 import { formatLocalDateTime, parseUtcDate } from '@/lib/time';
 import type { EmergencyAlertItem, UserProfile } from '@/types/hershield';
 
@@ -169,6 +170,7 @@ export default function SafetyHistoryPage() {
   }, [loadHistory]);
 
   const handleLogout = async () => {
+    await pushNotificationService.unsubscribe();
     const auth = getFirebaseAuth();
     if (auth) {
       await signOut(auth).catch(() => undefined);

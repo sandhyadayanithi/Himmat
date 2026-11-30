@@ -16,6 +16,7 @@ import {
 } from '@/lib/auth-storage';
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient } from '@/lib/api-client';
+import { pushNotificationService } from '@/lib/push-notification-service';
 import { clearPersistedSession, loadCachedStats, saveCachedStats } from '@/lib/session-db';
 import type { UserProfile } from '@/types/hershield';
 
@@ -110,6 +111,7 @@ export default function ProfilePage() {
   };
 
   const handleLogout = async () => {
+    await pushNotificationService.unsubscribe();
     const auth = getFirebaseAuth();
     if (auth) await signOut(auth).catch(() => undefined);
     clearMockSession();

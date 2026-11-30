@@ -36,12 +36,95 @@ export interface INotificationProvider {
 }
 
 let nativeListenersAttached = false;
+let pendingRegistrationResolver: ((res: PushSubscriptionResult) => void) | null = null;
 
 export class AppwritePushProvider implements INotificationProvider {
   name = 'AppwritePush';
 
+  constructor() {
+    if (typeof window !== 'undefined') {
+      this.initNativeListeners();
+    }
+  }
+
   private isNative(): boolean {
     return typeof window !== 'undefined' && Capacitor.isNativePlatform();
+  }
+
+  /**
+   * Attach native push notification listeners early on native mobile platforms
+   * so cold-boot / terminated app taps on push notifications are never missed.
+   */
+  initNativeListeners(): void {
+    if (!this.isNative() || nativeListenersAttached) return;
+    nativeListenersAttached = true;
+
+    try {
+      void PushNotifications.addListener('registration', async (token) => {
+        const platform = Capacitor.getPlatform() === 'ios' ? 'ios' : 'android';
+        const disclaimer =
+          'Emergency alerts are dispatched via Appwrite Push Notifications and also saved in-app so trusted contacts can always view and respond.';
+
+        try {
+          window.localStorage.setItem(DEVICE_TOKEN_STORAGE_KEY, token.value);
+          const registered = await apiClient.registerDevice({
+            device_token: token.value,
+            platform,
+            device_label: `${platform}-app`,
+          });
+
+          if (pendingRegistrationResolver) {
+            pendingRegistrationResolver({
+              success: true,
+              targetId: registered.appwrite_target_id,
+              provider: this.name,
+              disclaimer,
+            });
+            pendingRegistrationResolver = null;
+          }
+        } catch (err) {
+          if (pendingRegistrationResolver) {
+            pendingRegistrationResolver({
+              success: false,
+              provider: this.name,
+              error: err instanceof Error ? err.message : 'Backend device registration failed.',
+              disclaimer,
+            });
+            pendingRegistrationResolver = null;
+          }
+        }
+      });
+
+      void PushNotifications.addListener('registrationError', (err) => {
+        if (pendingRegistrationResolver) {
+          pendingRegistrationResolver({
+            success: false,
+            provider: this.name,
+            error: err?.error || 'Native push registration error.',
+            disclaimer:
+              'Emergency alerts are dispatched via Appwrite Push Notifications and also saved in-app.',
+          });
+          pendingRegistrationResolver = null;
+        }
+      });
+
+      void PushNotifications.addListener('pushNotificationReceived', (notification) => {
+        window.dispatchEvent(
+          new CustomEvent(HIMMAT_INCOMING_PUSH_EVENT, { detail: notification })
+        );
+      });
+
+      void PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+        const data = (action?.notification?.data || {}) as Record<string, string>;
+        const route =
+          data.route || (data.alert_id ? `/alerts?id=${data.alert_id}` : '/dashboard');
+        if (typeof window !== 'undefined' && route) {
+          window.location.assign(route);
+        }
+      });
+    } catch (err) {
+      console.warn('Failed to attach Capacitor push notification listeners:', err);
+    }
   }
 
   isSupported(): boolean {
@@ -96,6 +179,24 @@ export class AppwritePushProvider implements INotificationProvider {
     }
   }
 
+  /**
+   * Automatic device registration workflow for authenticated users.
+   * On mobile, requests permission if not yet requested, then registers device with backend & Appwrite.
+   */
+  async autoRegisterOnLogin(userId?: string): Promise<PushSubscriptionResult | null> {
+    if (!this.isSupported()) return null;
+
+    let permission = await this.getPermissionState();
+    if (permission === 'not_requested' && this.isNative()) {
+      permission = await this.requestPermission();
+    }
+
+    if (permission === 'granted') {
+      return await this.registerSubscription(userId);
+    }
+    return null;
+  }
+
   async registerSubscription(userId?: string): Promise<PushSubscriptionResult> {
     const disclaimer =
       'Emergency alerts are dispatched via Appwrite Push Notifications and also saved in-app so trusted contacts can always view and respond.';
@@ -121,35 +222,29 @@ export class AppwritePushProvider implements INotificationProvider {
 
     // 1. Native Capacitor Push Registration (Android / iOS)
     if (this.isNative()) {
+      this.initNativeListeners();
+
       return new Promise<PushSubscriptionResult>((resolve) => {
-        const platform = Capacitor.getPlatform() === 'ios' ? 'ios' : 'android';
         let settled = false;
 
         const finish = (res: PushSubscriptionResult) => {
           if (!settled) {
             settled = true;
+            pendingRegistrationResolver = null;
             resolve(res);
           }
         };
 
-        const timeout = setTimeout(() => {
-          finish({
-            success: false,
-            provider: this.name,
-            error: 'Timed out waiting for native push token registration.',
-            disclaimer,
-          });
-        }, 8000);
+        pendingRegistrationResolver = finish;
 
-        if (!nativeListenersAttached) {
-          nativeListenersAttached = true;
-
-          void PushNotifications.addListener('registration', async (token) => {
-            clearTimeout(timeout);
+        const timeout = setTimeout(async () => {
+          // If register listener timed out, attempt with stored token if present
+          const existingToken = window.localStorage.getItem(DEVICE_TOKEN_STORAGE_KEY);
+          if (existingToken) {
             try {
-              window.localStorage.setItem(DEVICE_TOKEN_STORAGE_KEY, token.value);
+              const platform = Capacitor.getPlatform() === 'ios' ? 'ios' : 'android';
               const registered = await apiClient.registerDevice({
-                device_token: token.value,
+                device_token: existingToken,
                 platform,
                 device_label: `${platform}-app`,
               });
@@ -159,41 +254,18 @@ export class AppwritePushProvider implements INotificationProvider {
                 provider: this.name,
                 disclaimer,
               });
-            } catch (err) {
-              finish({
-                success: false,
-                provider: this.name,
-                error: err instanceof Error ? err.message : 'Backend device registration failed.',
-                disclaimer,
-              });
+              return;
+            } catch {
+              // fall through to timeout failure
             }
+          }
+          finish({
+            success: false,
+            provider: this.name,
+            error: 'Timed out waiting for native push token registration.',
+            disclaimer,
           });
-
-          void PushNotifications.addListener('registrationError', (err) => {
-            clearTimeout(timeout);
-            finish({
-              success: false,
-              provider: this.name,
-              error: err?.error || 'Native push registration error.',
-              disclaimer,
-            });
-          });
-
-          void PushNotifications.addListener('pushNotificationReceived', (notification) => {
-            window.dispatchEvent(
-              new CustomEvent(HIMMAT_INCOMING_PUSH_EVENT, { detail: notification })
-            );
-          });
-
-          void PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
-            const data = (action?.notification?.data || {}) as Record<string, string>;
-            const route =
-              data.route || (data.alert_id ? `/alerts?id=${data.alert_id}` : '/dashboard');
-            if (typeof window !== 'undefined' && route) {
-              window.location.assign(route);
-            }
-          });
-        }
+        }, 8000);
 
         void PushNotifications.register().catch((err) => {
           clearTimeout(timeout);

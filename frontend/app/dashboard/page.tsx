@@ -248,18 +248,26 @@ export default function DashboardPage() {
         .catch(() => undefined);
     };
 
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        refreshIncoming();
+      }
+    };
+
     window.addEventListener(HIMMAT_INCOMING_PUSH_EVENT, refreshIncoming);
     window.addEventListener(HIMMAT_ALERTS_UPDATED_EVENT, refreshIncoming);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         refreshIncoming();
       }
-    }, 15000);
+    }, 10000);
 
     return () => {
       window.removeEventListener(HIMMAT_INCOMING_PUSH_EVENT, refreshIncoming);
       window.removeEventListener(HIMMAT_ALERTS_UPDATED_EVENT, refreshIncoming);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       clearInterval(interval);
     };
   }, []);
@@ -393,11 +401,16 @@ export default function DashboardPage() {
 
         setIncomingAlerts(incomingRes.alerts || []);
 
-        // Register push device automatically if permission is already granted
-        void pushNotificationService.getPermissionState().then((perm) => {
-          if (perm === 'granted') {
+        // Automatic device registration on login / launch for authenticated users
+        void pushNotificationService.autoRegisterOnLogin(me.id).then((subRes) => {
+          if (subRes && subRes.success) {
             setNotificationPermission('granted');
-            void pushNotificationService.registerSubscription(me.id);
+          } else {
+            void pushNotificationService.getPermissionState().then((perm) => {
+              if (perm === 'granted') setNotificationPermission('granted');
+              else if (perm === 'denied') setNotificationPermission('denied');
+              else setNotificationPermission('default');
+            });
           }
         });
 

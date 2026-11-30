@@ -222,13 +222,22 @@ class AlertService:
                         else "trusted_contacts"
                     )
                 for tc in trusted_contacts:
-                    dedupe_key = tc.id
+                    recipient_uid = None
+                    if tc.email:
+                        matched = (
+                            db.query(User)
+                            .filter(User.email.ilike(tc.email.strip()))
+                            .first()
+                        )
+                        if matched:
+                            recipient_uid = matched.id
+                    dedupe_key = recipient_uid or tc.id
                     if dedupe_key not in seen_recipient_keys:
                         seen_recipient_keys.add(dedupe_key)
                         contact_targets.append(
                             {
                                 "id": tc.id,
-                                "recipient_user_id": None,
+                                "recipient_user_id": recipient_uid,
                                 "name": tc.name,
                                 "email": getattr(tc, "email", None),
                                 "mock_target": getattr(tc, "push_target_id", None) or tc.fcm_token,
@@ -280,7 +289,7 @@ class AlertService:
 
         notif_statuses: List[str] = []
 
-        # 7. Create Persistent In-App Notification + Dispatch Appwrite Push Per Recipient
+        # 7. Universal In-App Notification + Native Push Dispatch for Registered Mobile Devices
         for contact in contact_targets:
             recipient_uid = contact.get("recipient_user_id")
             active_devices = []
@@ -294,14 +303,22 @@ class AlertService:
                     .all()
                 )
 
-            target_ids = [d.appwrite_target_id for d in active_devices if d.appwrite_target_id]
-            primary_device_id = active_devices[0].id if active_devices else None
+            # Identify eligible registered native mobile devices (Android / iOS)
+            mobile_devices = [
+                d for d in active_devices
+                if d.platform.lower() in ("android", "ios") and d.appwrite_target_id
+            ]
+            target_ids = [d.appwrite_target_id for d in mobile_devices if d.appwrite_target_id]
+            primary_device_id = mobile_devices[0].id if mobile_devices else None
 
+            # Fallback mock target only for mock/demo contact items in test environment
             if not target_ids and contact.get("mock_target"):
                 target_ids = [contact["mock_target"]]
 
             if not target_ids:
-                # Persistent in-app alert created even when recipient has 0 push devices
+                # Recipient has no registered native mobile devices:
+                # Universal persistent in-app SOS notification is created!
+                # Do NOT attempt push. Do NOT treat as failure.
                 notif_statuses.append("CREATED")
                 db.add(
                     EmergencyNotificationLog(
@@ -311,14 +328,17 @@ class AlertService:
                         contact_id=contact["id"],
                         contact_name=contact["name"],
                         contact_target=recipient_uid or contact["id"],
-                        channel="APPWRITE_PUSH",
+                        channel="IN_APP",
                         status="CREATED",
-                        error_message="No registered push devices for recipient (saved as in-app alert)",
+                        error_message=None,
                         sent_at=now,
                     )
                 )
                 continue
 
+            # Recipient has registered mobile devices:
+            # 1. Dispatch native push to all eligible registered devices via Appwrite Push
+            # 2. Store single complementary notification log with recipient_user_id so in-app alert is always accessible
             try:
                 push_res = notification_service.send_push_to_targets(
                     target_ids=target_ids,
@@ -335,13 +355,13 @@ class AlertService:
                         device_id=primary_device_id,
                         contact_id=contact["id"],
                         contact_name=contact["name"],
-                        contact_target=target_ids[0],
+                        contact_target=",".join(target_ids) if len(target_ids) > 1 else target_ids[0],
                         channel="APPWRITE_PUSH",
                         status=push_status,
                         provider_message_id=push_res.provider_message_id,
                         fcm_message_id=push_res.provider_message_id,
                         payload_json=json.dumps(push_res.payload) if push_res.payload else None,
-                        error_message=getattr(push_res, "error", None),
+                        error_message=getattr(push_res, "error", None) if not push_res.success else None,
                         sent_at=now,
                     )
                 )
@@ -355,7 +375,7 @@ class AlertService:
                         device_id=primary_device_id,
                         contact_id=contact["id"],
                         contact_name=contact["name"],
-                        contact_target=target_ids[0],
+                        contact_target=target_ids[0] if target_ids else (recipient_uid or contact["id"]),
                         channel="APPWRITE_PUSH",
                         status="FAILED",
                         error_message=str(exc),

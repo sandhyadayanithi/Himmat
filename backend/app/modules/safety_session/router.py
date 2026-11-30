@@ -387,6 +387,19 @@ def register_device(
         )
 
     now = _now_ist()
+
+    # Disassociate and deactivate any stale registrations of this token under another user
+    stale_devices = (
+        db.query(UserDevice)
+        .filter(
+            UserDevice.device_token == token,
+            UserDevice.user_id != current_user.id,
+        )
+        .all()
+    )
+    for sd in stale_devices:
+        sd.is_active = False
+
     device = (
         db.query(UserDevice)
         .filter(
