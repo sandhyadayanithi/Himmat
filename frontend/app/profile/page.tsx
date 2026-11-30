@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
-import { Clock, Shield, UserCheck, Users } from 'lucide-react';
+import { BellRing, Clock, Shield, UserCheck, Users } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -41,6 +41,26 @@ export default function ProfilePage() {
     return cached?.last_session_at ?? null;
   });
   const [hasActiveSession, setHasActiveSession] = useState<boolean>(false);
+  const [testPushLoading, setTestPushLoading] = useState(false);
+  const [testPushResult, setTestPushResult] = useState<string | null>(null);
+
+  const handleTestPush = async () => {
+    setTestPushLoading(true);
+    setTestPushResult(null);
+    try {
+      await pushNotificationService.autoRegisterOnLogin(user.id);
+      const res = await pushNotificationService.sendTestPush();
+      if (res.success) {
+        setTestPushResult(`✅ Test alert sent to ${res.devices_count || 1} registered device(s)!`);
+      } else {
+        setTestPushResult(`⚠️ ${res.message || 'Push test failed'}`);
+      }
+    } catch (err) {
+      setTestPushResult(`❌ ${err instanceof Error ? err.message : 'Failed to send test push'}`);
+    } finally {
+      setTestPushLoading(false);
+    }
+  };
 
   useEffect(() => {
     const stored = getMockSession();
@@ -241,6 +261,35 @@ export default function ProfilePage() {
                   {hasActiveSession ? 'Active Session' : 'Standby'}
                 </span>
               </div>
+            </Card>
+
+            <Card variant="outlined" className="p-gutter-lg flex flex-col gap-gutter-md">
+              <div className="flex items-center gap-gutter-sm">
+                <span className="w-8 h-8 rounded-md bg-pastel-butter text-[#1E1E1E] flex items-center justify-center border-2 border-[#1E1E1E]">
+                  <BellRing className="w-4 h-4" />
+                </span>
+                <h2 className="font-headline text-title-md text-light-on-surface">
+                  Push Notifications
+                </h2>
+              </div>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Verify high-priority native notifications on your registered Android device.
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleTestPush}
+                disabled={testPushLoading}
+                className="w-full justify-center"
+              >
+                {testPushLoading ? 'Dispatching Test Alert...' : '🚨 Send Test Push Notification'}
+              </Button>
+              {testPushResult && (
+                <p className="font-body text-label-sm p-2 rounded bg-light-surface-container border border-light-outline-variant">
+                  {testPushResult}
+                </p>
+              )}
             </Card>
           </div>
         </div>

@@ -74,7 +74,7 @@ function formatSessionDurationText(startIso?: string | null, endIso?: string | n
 
 function formatMonitoringState(state?: string | null): string {
   if (!state) return 'stopped';
-  return state.replace(/^mock_/, '');
+  return state.trim().toLowerCase().replace(/^mock_/, '') || 'stopped';
 }
 
 function getTriggerLabel(triggerSource: string): {

@@ -170,6 +170,25 @@ export const apiClient = {
       body: JSON.stringify({ device_token: deviceToken }),
     }),
 
+  sendDeviceTestPush: () =>
+    apiFetch<{
+      success: boolean;
+      message: string;
+      correlation_id?: string;
+      devices_count?: number;
+      fcm_status?: string;
+      fcm_message_ids?: string[];
+      devices?: Array<{
+        id: string;
+        platform: string;
+        label?: string;
+        token_masked: string;
+        is_active: boolean;
+      }>;
+    }>('/api/v1/devices/test-push', {
+      method: 'POST',
+    }),
+
   createSession: (activateImmediately = false) =>
     apiFetch<ApiSession>('/api/v1/sessions', {
       method: 'POST',

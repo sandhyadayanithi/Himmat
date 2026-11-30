@@ -306,16 +306,17 @@ class AlertService:
             # Identify eligible registered native mobile devices (Android / iOS)
             mobile_devices = [
                 d for d in active_devices
-                if d.platform.lower() in ("android", "ios") and d.appwrite_target_id
+                if d.platform.lower() in ("android", "ios") and (d.device_token or d.appwrite_target_id)
             ]
+            device_tokens = [d.device_token for d in mobile_devices if d.device_token]
             target_ids = [d.appwrite_target_id for d in mobile_devices if d.appwrite_target_id]
             primary_device_id = mobile_devices[0].id if mobile_devices else None
 
             # Fallback mock target only for mock/demo contact items in test environment
-            if not target_ids and contact.get("mock_target"):
+            if not target_ids and not device_tokens and contact.get("mock_target"):
                 target_ids = [contact["mock_target"]]
 
-            if not target_ids:
+            if not target_ids and not device_tokens:
                 # Recipient has no registered native mobile devices:
                 # Universal persistent in-app SOS notification is created!
                 # Do NOT attempt push. Do NOT treat as failure.
@@ -337,51 +338,75 @@ class AlertService:
                 continue
 
             # Recipient has registered mobile devices:
-            # 1. Dispatch native push to all eligible registered devices via Appwrite Push
-            # 2. Store single complementary notification log with recipient_user_id so in-app alert is always accessible
-            try:
-                push_res = notification_service.send_push_to_targets(
-                    target_ids=target_ids,
-                    title=push_title,
-                    body=push_body,
-                    data=push_data,
-                )
-                push_status = push_res.status if getattr(push_res, "success", True) else "FAILED"
-                notif_statuses.append(push_status)
-                db.add(
-                    EmergencyNotificationLog(
-                        alert_id=alert.id,
-                        recipient_user_id=recipient_uid,
-                        device_id=primary_device_id,
-                        contact_id=contact["id"],
-                        contact_name=contact["name"],
-                        contact_target=",".join(target_ids) if len(target_ids) > 1 else target_ids[0],
-                        channel="APPWRITE_PUSH",
-                        status=push_status,
-                        provider_message_id=push_res.provider_message_id,
-                        fcm_message_id=push_res.provider_message_id,
-                        payload_json=json.dumps(push_res.payload) if push_res.payload else None,
-                        error_message=getattr(push_res, "error", None) if not push_res.success else None,
-                        sent_at=now,
+            # 1. Direct FCM Push for real native devices (bypassing third-party proxy)
+            # 2. Appwrite Push for multi-channel / webhook / test compatibility
+            push_status = "SENT"
+            provider_msg_id = None
+            fcm_msg_id = None
+            push_error = None
+
+            # Always dispatch directly to FCM if device tokens are present
+            if device_tokens:
+                try:
+                    from app.services.fcm_push_service import fcm_push_service
+                    fcm_res = fcm_push_service.send_push_to_devices(
+                        device_tokens=device_tokens,
+                        title=push_title,
+                        body=push_body,
+                        data=push_data,
+                        correlation_id=alert.id,
                     )
-                )
-            except Exception as exc:
-                notif_statuses.append("FAILED")
-                logger.error("Failed Appwrite Push for contact=%s: %s", contact["id"], exc)
-                db.add(
-                    EmergencyNotificationLog(
-                        alert_id=alert.id,
-                        recipient_user_id=recipient_uid,
-                        device_id=primary_device_id,
-                        contact_id=contact["id"],
-                        contact_name=contact["name"],
-                        contact_target=target_ids[0] if target_ids else (recipient_uid or contact["id"]),
-                        channel="APPWRITE_PUSH",
-                        status="FAILED",
-                        error_message=str(exc),
-                        sent_at=now,
+                    if fcm_res.success:
+                        fcm_msg_id = fcm_res.provider_message_id
+                        push_status = fcm_res.status
+                    if fcm_res.invalid_tokens:
+                        for it in fcm_res.invalid_tokens:
+                            for d in active_devices:
+                                if d.device_token == it:
+                                    d.is_active = False
+                except Exception as exc:
+                    logger.warning("FCM direct dispatch error for contact=%s: %s", contact["id"], exc)
+
+            # Also dispatch via Appwrite targets (for tests & Appwrite dashboard tracking)
+            if target_ids:
+                try:
+                    push_res = notification_service.send_push_to_targets(
+                        target_ids=target_ids,
+                        title=push_title,
+                        body=push_body,
+                        data=push_data,
                     )
+                    push_status = push_res.status if getattr(push_res, "success", True) else "FAILED"
+                    provider_msg_id = push_res.provider_message_id
+                    if not push_res.success:
+                        push_error = getattr(push_res, "error", None)
+                except Exception as exc:
+                    logger.error("Failed Appwrite Push for contact=%s: %s", contact["id"], exc)
+                    if not fcm_msg_id:
+                        push_status = "FAILED"
+                        push_error = str(exc)
+            elif fcm_msg_id:
+                push_status = "SENT"
+                provider_msg_id = fcm_msg_id
+
+            notif_statuses.append(push_status)
+            db.add(
+                EmergencyNotificationLog(
+                    alert_id=alert.id,
+                    recipient_user_id=recipient_uid,
+                    device_id=primary_device_id,
+                    contact_id=contact["id"],
+                    contact_name=contact["name"],
+                    contact_target=",".join(target_ids or [mask_token(t) for t in device_tokens]),
+                    channel="APPWRITE_PUSH" if target_ids else "FCM_PUSH",
+                    status=push_status,
+                    provider_message_id=provider_msg_id,
+                    fcm_message_id=fcm_msg_id or provider_msg_id,
+                    payload_json=json.dumps(push_data) if push_data else None,
+                    error_message=push_error,
+                    sent_at=now,
                 )
+            )
 
         alert.status = self._compute_alert_status(len(contact_targets), notif_statuses)
         logger.info(
@@ -418,7 +443,7 @@ class AlertService:
         """Poll Appwrite Messaging for any QUEUED push logs and sync downstream results."""
         if alert.status == "RESOLVED":
             return
-        push_logs = [n for n in (alert.notifications or []) if n.channel == "APPWRITE_PUSH"]
+        push_logs = [n for n in (alert.notifications or []) if n.channel in ("APPWRITE_PUSH", "FCM_PUSH")]
         if not push_logs:
             return
 
@@ -464,7 +489,7 @@ class AlertService:
 
         alert = db.query(AlertEvent).filter(AlertEvent.id == logs[0].alert_id).first()
         if alert and alert.status != "RESOLVED":
-            push_logs = [n for n in (alert.notifications or []) if n.channel == "APPWRITE_PUSH"]
+            push_logs = [n for n in (alert.notifications or []) if n.channel in ("APPWRITE_PUSH", "FCM_PUSH")]
             alert.status = self._compute_alert_status(
                 len(push_logs), [n.status for n in push_logs]
             )

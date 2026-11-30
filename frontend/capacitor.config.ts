@@ -11,6 +11,9 @@ const config: CapacitorConfig = {
     allowMixedContent: true,
   },
   plugins: {
+    PushNotifications: {
+      presentationOptions: ['badge', 'sound', 'alert'],
+    },
     FirebaseAuthentication: {
       skipNativeAuth: false,
       providers: ['google.com'],

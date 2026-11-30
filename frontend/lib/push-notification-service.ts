@@ -60,6 +60,19 @@ export class AppwritePushProvider implements INotificationProvider {
     nativeListenersAttached = true;
 
     try {
+      // Ensure Android high-importance notification channel is registered
+      if (Capacitor.getPlatform() === 'android') {
+        PushNotifications.createChannel({
+          id: 'himmat_emergency_alerts',
+          name: 'Himmat Emergency Alerts',
+          description: 'High-priority emergency alerts and SOS notifications',
+          importance: 5,
+          visibility: 1,
+          sound: 'default',
+          vibration: true,
+        }).catch((e) => console.warn('createChannel error:', e));
+      }
+
       void PushNotifications.addListener('registration', async (token) => {
         const platform = Capacitor.getPlatform() === 'ios' ? 'ios' : 'android';
         const disclaimer =
@@ -319,6 +332,10 @@ export class AppwritePushProvider implements INotificationProvider {
         disclaimer,
       };
     }
+  }
+
+  async sendTestPush() {
+    return await apiClient.sendDeviceTestPush();
   }
 
   async unsubscribe(): Promise<boolean> {

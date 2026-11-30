@@ -1,6 +1,7 @@
 """FastAPI router for D1 Safety Session and User Management."""
 
 from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -372,19 +373,39 @@ def register_device(
     db: Session = Depends(get_db),
 ) -> UserDevice:
     """Register or refresh the authenticated user's mobile/web push device token."""
+    import hashlib
+    import logging
     from app.services.notification_service import notification_service
+    from app.services.fcm_push_service import mask_token
 
+    dev_logger = logging.getLogger("hershield.devices")
     token = payload.device_token.strip()
+    masked = mask_token(token)
+
+    dev_logger.info(
+        "[DEVICE REGISTER] uid=%s platform=%s token=%s label=%s",
+        current_user.id,
+        payload.platform,
+        masked,
+        payload.device_label,
+    )
+
     appwrite_uid, target_id, reg_err = notification_service.register_push_target(
         user_id=current_user.id,
         device_token=token,
         platform=payload.platform,
     )
+
+    # Safe fallback if Appwrite is unconfigured, unreachable, or throws error
+    # Device token registration MUST NEVER be blocked by external third-party outages
     if not target_id or not appwrite_uid:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=reg_err or "Failed to register push device with Appwrite.",
+        dev_logger.warning(
+            "[DEVICE REGISTER APPWRITE FALLBACK] uid=%s error=%s (using local fallback target)",
+            current_user.id,
+            reg_err,
         )
+        appwrite_uid = appwrite_uid or f"hs_usr_{current_user.id[:18]}"
+        target_id = target_id or f"pt_{hashlib.sha256(f'{current_user.id}:{token}'.encode('utf-8')).hexdigest()[:18]}"
 
     now = _now_ist()
 
@@ -431,7 +452,83 @@ def register_device(
 
     db.commit()
     db.refresh(device)
+    dev_logger.info("[DEVICE REGISTER SUCCESS] device_id=%s uid=%s active=%s", device.id, current_user.id, device.is_active)
     return device
+
+
+@router.post("/devices/test-push")
+def send_test_push(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Dispatch a safe test push notification directly to the current user's registered Android devices."""
+    import uuid
+    from app.services.fcm_push_service import fcm_push_service, mask_token
+
+    devices = (
+        db.query(UserDevice)
+        .filter(
+            UserDevice.user_id == current_user.id,
+            UserDevice.is_active.is_(True),
+        )
+        .all()
+    )
+
+    if not devices:
+        return {
+            "success": False,
+            "message": "No active registered devices found for your account. Please log in on the Android app to register your device.",
+            "devices_count": 0,
+            "devices": [],
+        }
+
+    mobile_devices = [d for d in devices if d.platform.lower() in ("android", "ios")]
+    target_devices = mobile_devices or devices
+    tokens = [d.device_token for d in target_devices if d.device_token]
+
+    correlation_id = f"test_{uuid.uuid4().hex[:8]}"
+    fcm_res = fcm_push_service.send_push_to_devices(
+        device_tokens=tokens,
+        title="🚨 Himmat Push Notification Test",
+        body="Your Android device is registered and receiving high-priority emergency alerts.",
+        data={
+            "route": "/dashboard",
+            "type": "TEST_PUSH",
+            "correlation_id": correlation_id,
+        },
+        correlation_id=correlation_id,
+    )
+
+    # Deactivate any invalid tokens reported by FCM
+    if fcm_res.invalid_tokens:
+        for it in fcm_res.invalid_tokens:
+            for d in devices:
+                if d.device_token == it:
+                    d.is_active = False
+        db.commit()
+
+    return {
+        "success": fcm_res.success,
+        "message": (
+            "Test push notification dispatched successfully."
+            if fcm_res.success
+            else f"Push delivery failed: {fcm_res.error_message}"
+        ),
+        "correlation_id": correlation_id,
+        "devices_count": len(target_devices),
+        "fcm_status": fcm_res.status,
+        "fcm_message_ids": fcm_res.message_ids,
+        "devices": [
+            {
+                "id": d.id,
+                "platform": d.platform,
+                "label": d.device_label,
+                "token_masked": mask_token(d.device_token),
+                "is_active": d.is_active,
+            }
+            for d in target_devices
+        ],
+    }
 
 
 @router.delete("/devices/unregister", status_code=status.HTTP_204_NO_CONTENT)
