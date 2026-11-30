@@ -70,7 +70,7 @@ npm run dev
 
 Open `http://localhost:3000/auth` (or `http://localhost:3000/dashboard`).
 
-> **Tip:** To point local `npm run dev` to your local backend while keeping Render for production, create `frontend/.env.local` with `NEXT_PUBLIC_API_URL=http://localhost:8000`.
+> **Tip:** To point local `npm run dev` to your local backend while keeping Render for production builds, set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `frontend/.env.development`.
 
 ---
 
