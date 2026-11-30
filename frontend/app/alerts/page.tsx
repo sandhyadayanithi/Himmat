@@ -23,6 +23,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { MOCK_USER } from '@/lib/mock-data';
 import { clearMockSession, createUserFromAuth, getMockSession } from '@/lib/auth-storage';
+import { logoutUser } from '@/lib/auth-service';
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient } from '@/lib/api-client';
 import { clearPersistedSession } from '@/lib/session-db';
@@ -118,10 +119,7 @@ function AlertContent() {
   }, [alertId, loadAlertDetail]);
 
   const handleLogout = async () => {
-    await pushNotificationService.unsubscribe();
-    const auth = getFirebaseAuth();
-    if (auth) await signOut(auth).catch(() => undefined);
-    clearMockSession();
+    await logoutUser();
     await clearPersistedSession();
     router.push('/auth');
   };

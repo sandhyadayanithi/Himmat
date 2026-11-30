@@ -50,8 +50,27 @@ export function getGoogleAuthProvider(): GoogleAuthProvider {
 export async function getFirebaseIdToken(): Promise<string | null> {
   try {
     const auth = getFirebaseAuth();
-    if (!auth?.currentUser) return null;
-    return await auth.currentUser.getIdToken();
+    if (auth?.currentUser) {
+      return await auth.currentUser.getIdToken();
+    }
+
+    // Native fallback when running on Android/iOS via Capacitor
+    if (typeof window !== 'undefined') {
+      try {
+        const { Capacitor } = await import('@capacitor/core');
+        if (Capacitor.isNativePlatform()) {
+          const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+          const tokenRes = await FirebaseAuthentication.getIdToken();
+          if (tokenRes?.token) {
+            return tokenRes.token;
+          }
+        }
+      } catch {
+        // Plugin not loaded or not in native context
+      }
+    }
+
+    return null;
   } catch {
     return null;
   }

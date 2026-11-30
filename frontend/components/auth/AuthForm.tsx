@@ -1,12 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
-  signInWithPopup,
   updateProfile,
 } from 'firebase/auth';
 import { ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck, User } from 'lucide-react';
@@ -16,9 +15,13 @@ import { MOCK_CREDENTIALS } from '@/lib/mock-data';
 import { createUserFromAuth, saveMockSession } from '@/lib/auth-storage';
 import {
   getFirebaseAuth,
-  getGoogleAuthProvider,
   isFirebaseConfigured,
 } from '@/lib/firebase';
+import {
+  signInWithGooglePlatform,
+  checkWebRedirectResult,
+  configureAuthPersistence,
+} from '@/lib/auth-service';
 import { apiClient } from '@/lib/api-client';
 import type { AuthMode } from '@/types/hershield';
 
@@ -38,6 +41,18 @@ export function AuthForm() {
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
   const isSignUp = mode === 'signup';
+
+  // Check for Web redirect results on mount (Web only)
+  useEffect(() => {
+    void configureAuthPersistence();
+    void checkWebRedirectResult().then((result) => {
+      if (result?.success) {
+        router.push('/dashboard');
+      } else if (result?.error) {
+        setFeedback({ message: result.error, tone: 'error' });
+      }
+    });
+  }, [router]);
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -138,43 +153,26 @@ export function AuthForm() {
 
   const handleGoogleSignIn = async () => {
     setFeedback(null);
-    const auth = getFirebaseAuth();
-    if (!auth || !isFirebaseConfigured()) {
-      setFeedback({
-        message: 'Configure your Firebase keys in frontend/.env to enable Google Sign-In.',
-        tone: 'error',
-      });
-      return;
-    }
-
     setIsSubmitting(true);
     try {
-      const result = await signInWithPopup(auth, getGoogleAuthProvider());
-      const userEmail = result.user.email || MOCK_CREDENTIALS.email;
-      const displayName = result.user.displayName || userEmail.split('@')[0];
-
-      try {
-        await apiClient.registerUser({
-          full_name: displayName,
-          email: userEmail,
-        });
-      } catch {
-        // Backend may be offline in standalone frontend preview
-      }
-
-      saveMockSession(createUserFromAuth(userEmail, displayName));
-      router.push('/dashboard');
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === 'auth/popup-closed-by-user') {
+      const res = await signInWithGooglePlatform();
+      if (res.success) {
+        if (res.redirecting) {
+          setFeedback({ message: 'Redirecting to Google Sign-In...', tone: 'success' });
+        } else {
+          router.push('/dashboard');
+        }
+      } else if (res.cancelled) {
         setFeedback({ message: 'Google sign-in was cancelled.', tone: 'error' });
-      } else {
-        const message =
-          err instanceof Error
-            ? err.message.replace(/^Firebase:\s*/i, '')
-            : 'Google sign-in failed. Please try again.';
-        setFeedback({ message, tone: 'error' });
+      } else if (res.error) {
+        setFeedback({ message: res.error, tone: 'error' });
       }
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message.replace(/^Firebase:\s*/i, '')
+          : 'Google sign-in failed. Please try again.';
+      setFeedback({ message, tone: 'error' });
     } finally {
       setIsSubmitting(false);
     }

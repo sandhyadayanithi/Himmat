@@ -29,9 +29,11 @@ import {
   getMockSession,
   saveMockSession,
 } from '@/lib/auth-storage';
+import { logoutUser } from '@/lib/auth-service';
 import { getFirebaseAuth } from '@/lib/firebase';
 import { apiClient, type ApiSession } from '@/lib/api-client';
 import { clearPersistedSession, saveCachedStats } from '@/lib/session-db';
+import { pushNotificationService } from '@/lib/push-notification-service';
 import { formatLocalDateTime, parseUtcDate } from '@/lib/time';
 import type { EmergencyAlertItem, UserProfile } from '@/types/hershield';
 
@@ -72,7 +74,7 @@ function formatSessionDurationText(startIso?: string | null, endIso?: string | n
 
 function formatMonitoringState(state?: string | null): string {
   if (!state) return 'stopped';
-  return state.replace(/^mock_/, '');
+  return state.trim().toLowerCase().replace(/^mock_/, '') || 'stopped';
 }
 
 function getTriggerLabel(triggerSource: string): {
@@ -184,12 +186,8 @@ export default function SafetyHistoryPage() {
   }, [loadHistory]);
 
   const handleLogout = async () => {
-    const auth = getFirebaseAuth();
-    if (auth) {
-      await signOut(auth).catch(() => undefined);
-    }
+    await logoutUser();
     await clearPersistedSession();
-    clearMockSession();
     router.push('/auth');
   };
 

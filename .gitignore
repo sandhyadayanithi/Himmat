@@ -43,3 +43,5 @@ firebase_service_account.json
 *.tsbuildinfo
 
 google-services.json
+
+tsconfig.tsbuildinfo
