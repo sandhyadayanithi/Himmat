@@ -265,6 +265,21 @@ export function EmergencyAlertStatusCard({
             )}
           </div>
 
+          {/* Police / Emergency Services Dispatch Status */}
+          <div className="flex flex-col gap-1 pt-2 border-t border-[#1E1E1E]/10">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs font-body">
+              <span className="font-bold text-[#1E1E1E]">
+                Police (100)
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-400 text-amber-950 font-mono text-[11px] font-semibold">
+                Test Mode · Not Sent
+              </span>
+            </div>
+            <p className="font-body text-[11px] text-light-on-surface-variant">
+              SOS alerts are designed to notify the police alongside your trusted contacts. Live police dispatch is disabled during testing.
+            </p>
+          </div>
+
           {/* Live Tracking Link */}
           {liveTrackingLink && (
             <div className="pt-2 border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-2 text-xs">

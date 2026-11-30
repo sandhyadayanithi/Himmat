@@ -7,6 +7,10 @@
 </p>
 
 <p align="center">
+  <sub>SOS alerts are sent to your emergency contacts &amp; the police (100) (live police notifications are disabled during testing).</sub>
+</p>
+
+<p align="center">
   <a href="https://himmat-kappa.vercel.app"><strong>Live App (Vercel)</strong></a> ·
   <a href="https://himmat-zrbs.onrender.com/docs"><strong>Backend API Docs (Render)</strong></a>
 </p>

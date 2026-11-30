@@ -124,6 +124,16 @@ export function SafetyModeCard({
           )}
         </div>
 
+        {onTriggerSOS && (
+          <p className="font-body text-[12px] text-light-on-surface-variant">
+            SOS alerts are sent to your emergency contacts &amp; the police (100){' '}
+            <span className="font-semibold text-[#1E1E1E]">
+              (live police notifications are disabled during testing)
+            </span>
+            .
+          </p>
+        )}
+
         {/* Active Monitoring Strip */}
         {isActive && (
           <div className="pt-3 border-t-2 border-[#1E1E1E]/15 grid grid-cols-1 sm:grid-cols-3 gap-3">
