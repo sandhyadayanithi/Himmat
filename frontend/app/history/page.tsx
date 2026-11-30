@@ -165,7 +165,22 @@ export default function SafetyHistoryPage() {
       await loadHistory(false);
     });
 
-    return () => unsub();
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible' && auth.currentUser) {
+        void loadHistory(true);
+      }
+    };
+
+    const intervalId = window.setInterval(refreshIfVisible, 10_000);
+    window.addEventListener('focus', refreshIfVisible);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+
+    return () => {
+      unsub();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', refreshIfVisible);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
   }, [loadHistory]);
 
   const handleLogout = async () => {

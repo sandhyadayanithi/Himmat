@@ -1,7 +1,7 @@
 """FastAPI router for D1 Safety Session and User Management."""
 
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.database import get_db
@@ -499,6 +499,7 @@ def create_session(
 
 @router.get("/sessions", response_model=list[SessionResponse])
 def list_sessions(
+    limit: int = Query(default=100, ge=1, le=500),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[SessionResponse]:
@@ -507,7 +508,7 @@ def list_sessions(
         db.query(SafetySession)
         .filter(SafetySession.user_id == current_user.id)
         .order_by(SafetySession.created_at.desc())
-        .limit(20)
+        .limit(limit)
         .all()
     )
     return [_to_session_response(s) for s in sessions]
