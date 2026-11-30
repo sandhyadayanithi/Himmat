@@ -1,11 +1,9 @@
-# HIMMAT
-
-<!-- Replace this placeholder with your logo when ready -->
-<!-- <p align="center"><img src="assets/himmat-logo.png" width="180" alt="HIMMAT Logo" /></p> -->
-
 <p align="center">
-  <strong>Safety that listens. Protection that responds.</strong>
+  <img src="assets/himmat-logo.png" alt="HIMMAT Logo" width="180" />
 </p>
+
+<h1 align="center">HIMMAT</h1>
+
 
 <p align="center">
   An AI-powered women's safety platform designed to detect potential distress, assess risk, and coordinate emergency responses.
