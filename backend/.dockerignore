@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+!.env.example
+firebase-service-account.json
+firebase_service_account.json
+.pytest_cache/
+.venv/
+venv/
+.git/
+tests/
