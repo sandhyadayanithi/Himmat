@@ -44,7 +44,21 @@ docker compose up --build
 | Backend API & Swagger | `http://localhost:8000` · `http://localhost:8000/docs` |
 | Health Check | `http://localhost:8000/health` |
 
-> **Note:** To enable live external services (PostgreSQL, Whisper/IndicBERT, Firebase, Appwrite), copy `.env.example` to `.env` and fill in your values. Never commit real `.env` files or `firebase-service-account.json`.
+### Evaluator Guide: What Works Without `.env` vs. Requires Keys
+
+- **Works out of the box (no `.env` or keys required):**
+  - Local-preview sign-in (`/auth`) and full dashboard navigation (`/dashboard`, `/contacts`, `/profile`).
+  - Live microphone capture, **open-source Whisper speech transcription**, multilingual distress detection (`EN, HI, TA, TE, ML, KN`), and **Librosa** acoustic analysis.
+  - **Multi-Signal Risk Engine** (`LOW` / `MEDIUM` / `HIGH`), discreet **Safety Check-in** + duress PIN (`9999`), and **Immediate SOS** alert creation (persisted to local SQLite).
+  - Live GPS tracking, **OpenStreetMap** rendering, and **Nominatim** street address lookup.
+- **Requires `.env` / external credentials (cannot be tested live without keys):**
+  - **Google Sign-In & Firebase Auth** (`NEXT_PUBLIC_FIREBASE_*`, `firebase-service-account.json`) — Google Sign-In reports that keys are not set; local-preview login works instead.
+  - **Gated IndicBERT encoder embeddings** (`HF_TOKEN` for `ai4bharat/indic-bert`) — falls back to the built-in multilingual contextual safety-cue classifier.
+  - **Live Carrier SMS & External Push** (`APPWRITE_*`, `BIRD_API_KEY`) — SOS alerts are saved in the DB and shown in-app, but external SMS/push delivery is skipped.
+  - **Cloud PostgreSQL** (`DATABASE_URL`) — uses local SQLite instead.
+  - **Police (100) Dispatch** — intentionally disabled in test mode.
+
+> **Note:** To enable external services, copy `.env.example` to `.env` and fill in your values. Never commit real `.env` files or `firebase-service-account.json`.
 
 ---
 
