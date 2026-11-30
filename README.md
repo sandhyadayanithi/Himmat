@@ -9,7 +9,7 @@ HERShield is an AI-powered women's safety Progressive Web Application (PWA) deli
 - **Frontend**: Next.js 15 (App Router), TypeScript, Tailwind CSS, Lucide Icons, Service Worker PWA.
 - **Backend**: FastAPI (Python 3.13), SQLAlchemy 2.0, Alembic, PostgreSQL (with automatic SQLite fallback).
 - **Mapping & Geolocation**:
-  - **OpenStreetMap (OSM)** for live map tiles and attribution.
+  - **OpenStreetMap (OSM)** for live map tiles and attribution. 
   - **Leaflet & React-Leaflet** for client-side map rendering, user radar beacon, accuracy radius, and breadcrumbs trail.
   - **Browser Geolocation API** with explicit user consent controls.
   - **Nominatim** for optional reverse geocoding with caching and rate-limiting.
